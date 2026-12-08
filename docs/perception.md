@@ -1,8 +1,10 @@
 # 摄像头、登记与状态感知
 
+感知在本机运行，读取摄像头画面和键鼠空闲时长，输出稳定的学习状态快照。本文说明模型下载、本人登记、校准、视频来源和评估。设计理由见 [架构](architecture.md#本机感知与本人登记)。
+
 ## 服务托管与登记
 
-Agent 托管本机感知子进程，默认来源为 `camera:0`。在开发面板的「视频和感知」区块确认画面中只有本人后点「登记本人」。感知或服务重启后会自动加载同一模型版本的本机登记。重新登记成功后覆盖原特征。服务运行时可用 `uv run --locked sm perception clear` 清除登记。未校准时可用粗粒度识别。关闭托管感知及个人状态输入时，在服务启动参数中加 `--no-perception`。 [快速开始](../README.md#快速开始)
+本机服务托管感知子进程，默认来源为 `camera:0`。在开发面板的「视频和感知」区块确认画面中只有本人后点「登记本人」。感知或服务重启后会自动加载同一模型版本的本机登记。重新登记成功后覆盖原特征。服务运行时可用 `uv run --locked sm perception clear` 清除登记。未校准时可用粗粒度识别。关闭托管感知及个人状态输入时，在服务启动参数中加 `--no-perception`。 [快速开始](../README.zh-CN.md#快速开始)
 
 下面独立运行示例使用感知端口 8766，服务和面板使用 8710。
 
@@ -98,7 +100,7 @@ uv run --locked --extra perception python -m perception.main --camera 0 \
 
 每次启动后在窗口按 `E` 登记本人，登记仅在当前进程内有效。`R` 清空登记，`1` 至 `6` 开始评估，`0` 停止评估，`Q` 退出。快照路径优先取 `--state-path`，其次取环境变量 `STUDYMATE_PERCEPTION_STATE_PATH`，默认是 `perception/state.json`。自定义路径的父目录需先创建。
 
-接入服务时，在本机服务配置中设定以下字段，按 [快速开始](../README.md#快速开始) 启动。相对路径以各进程的工作目录为准。
+接入服务时，在本机服务配置中设定以下字段，按 [快速开始](../README.zh-CN.md#快速开始) 启动。相对路径以各进程的工作目录为准。
 
 ```toml
 perception_managed = false
@@ -125,3 +127,21 @@ curl -fsS -X POST http://127.0.0.1:8766/control/evaluation/stop
 ```
 
 评估编号 `1` 至 `6` 对应只读屏幕、键鼠操作、纸面学习、暂停、离座、遮挡。HTTP `202` 表示命令已排队，开始评估仍需要先完成本人登记。
+
+## 带标签评估与表情阈值
+
+感知进程内置带标签评估。每段评估先有 8 秒准备时间，再采样 30 秒，可用 `--eval-prep` 和 `--eval-duration` 调整。默认 `--eval-mode activity` 的编号 `1` 至 `6` 对应上一节的六种活动场景。`--eval-mode expression` 的编号 `1` 至 `4` 对应平静、微笑、皱眉和张嘴。记录写入被 Git 忽略的 `perception/evaluation_logs/`，汇总命令输出逐类结果：
+
+```sh
+uv run --locked --extra perception python -m perception.evaluate
+```
+
+表情判定使用微笑、张嘴和皱眉三个阈值，可按本人拟合。把 `TRAIN_LOG` 和 `VAL_LOG` 设为 `perception/evaluation_logs/` 中不同次的表情评估记录，分别用于训练和验证，两者的试次 ID 不能重叠：
+
+```sh
+uv run --locked --extra perception python -m perception.fit_expression \
+  --train "$TRAIN_LOG" --validation "$VAL_LOG" \
+  --output data/local/expression-profile.json
+```
+
+拟合在训练记录上搜索阈值，在验证记录上与默认阈值比较四类平均准确率。验证结果更好时才写出阈值文件，输出同时给出两组结果和逐样本混淆。启动独立感知时用 `--expression-profile data/local/expression-profile.json` 加载。 [架构中的感知设计](architecture.md#本机感知与本人登记)

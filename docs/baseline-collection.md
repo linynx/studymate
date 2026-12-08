@@ -1,6 +1,6 @@
 # 基线采集
 
-在基线模式下，服务记录影子决策，不发送自动板端提醒。使用单独的数据库保存采集记录。在仓库根目录运行以下命令，先按 [快速开始](../README.md#快速开始) 准备设备、感知和日常服务配置。
+在基线模式下，服务记录影子决策，不发送自动板端提醒。使用单独的数据库保存采集记录。在仓库根目录运行以下命令，先按 [快速开始](../README.zh-CN.md#快速开始) 准备设备、感知和日常服务配置。
 
 ```sh
 uv run --locked --extra model --extra perception --extra voice sm --db data/local/baseline.sqlite3 \
@@ -15,4 +15,4 @@ uv run --locked --extra model --extra perception --extra voice sm --db data/loca
 uv run --locked sm export --service-config data/local/voice-service.toml --day YYYY-MM-DD -o data/local/baseline-records.json
 ```
 
-[输入接口与面板开发](development.md) · [系统与决策设计](agent-mvp-design.md)
+[输入接口与面板开发](development.md) · [架构](architecture.md)

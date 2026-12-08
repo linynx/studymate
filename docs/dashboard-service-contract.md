@@ -1,6 +1,6 @@
 # 开发面板服务契约
 
-以下示例展示响应节选。
+本文规定本机服务与开发面板之间的 HTTP 接口和 SSE 事件，包括字段、空值、返回码、幂等键和断线续接规则。以下示例展示响应节选。模块关系见 [架构](architecture.md)。
 
 ## 状态和来源
 
@@ -296,7 +296,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 感知的本机 HTTP 接口忽略查询串，例如 `GET /preview.mjpg?dashboard_retry=3` 仍连接 MJPEG 流。`GET /preview/status`、`GET /control/sources` 和控制 POST 同样只按路径匹配。接口校验回环 Host 和请求来源。
 
-面板使用同源的 `GET /dashboard/preview-status`。Agent 根据 `video_preview_url` 查询同主机同端口的 `/preview/status`，只连接回环地址，`localhost` 使用 `127.0.0.1`。请求超时与结果缓存均为 1 秒，缓存期间仍按当前时间计算 `age_ms`。当帧龄严格超过 `video_preview_stall_seconds`（默认 `3`）时，`stalled` 为 `true`。首帧之前帧时间与帧龄均为 `null`，`stalled` 为 `false`。已配置但不可达、预览已停或响应无效时返回 200，`configured` 为 `true` 且 `reachable` 为 `false`。
+面板使用同源的 `GET /dashboard/preview-status`。服务根据 `video_preview_url` 查询同主机同端口的 `/preview/status`，只连接回环地址，`localhost` 使用 `127.0.0.1`。请求超时与结果缓存均为 1 秒，缓存期间仍按当前时间计算 `age_ms`。当帧龄严格超过 `video_preview_stall_seconds`（默认 `3`）时，`stalled` 为 `true`。首帧之前帧时间与帧龄均为 `null`，`stalled` 为 `false`。已配置但不可达、预览已停或响应无效时返回 200，`configured` 为 `true` 且 `reachable` 为 `false`。
 
 未配置
 
@@ -357,7 +357,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 | `connecting` | 正在连接或等待首帧。 |
 | `streaming` | 已收到完整帧。 |
 | `cooling` | 固件报告冷却中，`remaining_seconds` 为剩余秒数。 |
-| `thermal_hold` | 固件报告过热保持。`remaining_seconds` 为固定冷却时间的剩余秒数，归零后仍需等待芯片降温。 |
+| `thermal_hold` | 固件报告过热保持。`remaining_seconds` 为固定冷却时间的剩余秒数，归零后继续等待芯片降到恢复温度。 |
 | `camera_unavailable` | `retrying=true` 表示服务继续重连。只有 `retrying=false` 才视为终止。`reason` 给出原因，例如 `no_subscribers`、`camera_unauthorized`、`camera_unconfigured` 或 `camera_stalled`。`error` 与 `reason` 相同。 |
 
 `reason=no_subscribers` 只表示当前没有下游在看。服务主动断开上游后也可以返回该原因，属于正常的订阅状态。
@@ -370,7 +370,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 ## 视频源切换
 
-设置 Agent 的 `perception_control_port`，与感知的 `--preview-port` 或 `--control-port` 一致。Agent 只向 `127.0.0.1` 发请求。清单查询超时为 2 秒，切换同步等待结果，超时默认 5 秒，可用 `video_source_switch_timeout_seconds` 调整。清单由本机枚举的摄像头和显式配置或启动参数指定的来源组成。`kind` 为 `camera`、`file` 或 `http`（含 HTTPS）。`value` 分别是设备序号、文件路径或脱敏后的主机和路径，可包含端口。
+设置服务的 `perception_control_port`，与感知的 `--preview-port` 或 `--control-port` 一致。服务只向 `127.0.0.1` 发请求。清单查询超时为 2 秒，切换同步等待结果，超时默认 5 秒，可用 `video_source_switch_timeout_seconds` 调整。清单由本机枚举的摄像头和显式配置或启动参数指定的来源组成。`kind` 为 `camera`、`file` 或 `http`（含 HTTPS）。`value` 分别是设备序号、文件路径或脱敏后的主机和路径，可包含端口。
 
 **清单** · `GET /dashboard/video-sources`
 
@@ -403,7 +403,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 {"reachable": true, "ok": false, "current_id": "clip", "error": "source_open_failed"}
 ```
 
-**切换超时** · Agent 未等到感知回复
+**切换超时** · 服务未等到感知回复
 
 ```json
 {"reachable": false, "ok": false, "current_id": null, "error": "switch_timeout"}
@@ -496,11 +496,11 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 ## 设备和信号
 
-主板 `main` 是 Adafruit Feather ESP32 V2，角色为 `environment`。摄像头板 `camera` 是 Seeed XIAO ESP32-S3 Sense，角色为 `video`。Agent 在 `environment_source = "device"` 时轮询两块板。单独显式设置 `camera_url` 时也可只轮询摄像头板。优先级是服务配置的 URL、USB 查询写入的 `data/local/devices.toml`（设备模式）、默认 `.local` 地址。
+主板 `main` 是 Adafruit Feather ESP32 V2，角色为 `environment`。摄像头板 `camera` 是 Seeed XIAO ESP32-S3 Sense，角色为 `video`。服务在 `environment_source = "device"` 时轮询两块板。单独显式设置 `camera_url` 时也可只轮询摄像头板。优先级是服务配置的 URL、USB 查询写入的 `data/local/devices.toml`（设备模式）、默认 `.local` 地址。
 
 主板的 `/reading` 每 5 秒查询，两板的 `/status` 每 10 秒查询，请求上限 2 秒。主板的 `boot_id + seq` 组成唯一读数 ID，采样时间是收到响应时减去 `age_ms`。只有 `valid` 读数进入环境决策。预热、CRC 错误和传感器缺失仍记录原状态。配置了设备的插槽离线时按环境缺失运算。
 
-板端 `/reading` 和 `/status` 可以增加字段，Agent 只解析已知字段。文件回放快照的 `computer_signal_valid` 为 `false`，`recent_input` 和 `idle_seconds` 为 `null`。确认过本人后，连续 5 秒未检测到人脸或人体即可获得回放离座判定。
+板端 `/reading` 和 `/status` 可以增加字段，服务只解析已知字段。文件回放快照的 `computer_signal_valid` 为 `false`，`recent_input` 和 `idle_seconds` 为 `null`。确认过本人后，连续 5 秒未检测到人脸或人体即可获得回放离座判定。
 
 ### GET /dashboard/devices
 
@@ -557,7 +557,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 - `online` 表示已成功连通。主动轮询板的成功请求会清零 `consecutive_failures`，`offline_since_ms` 为 `null`。
 - `offline` 表示曾成功响应的板子连续 3 次请求失败。使用实时感知时，感知中断或进程失败也可使本机状态进入离线。主板的 `/status` 与 `/reading` 计入同一失败计数。`offline_since_ms` 为转入离线的 Unix 毫秒。
 
-`last_error` 和 `last_error_ms` 保留最近错误及观察时间。常见错误是 `dns_resolution_failed`、`connection_failed`、`request_timeout`、`http_error`、`invalid_response` 或板端错误码。地址不可用时提示用 `sm devices find` 刷新。板端 `boot_id` 和 Agent 观察到的重启时间仍在服务侧用于去重和记录。帧尺寸和帧率通过信号摘要提供。
+`last_error` 和 `last_error_ms` 保留最近错误及观察时间。常见错误是 `dns_resolution_failed`、`connection_failed`、`request_timeout`、`http_error`、`invalid_response` 或板端错误码。地址不可用时提示用 `sm devices find` 刷新。板端 `boot_id` 和 服务观察到的重启时间仍在服务侧用于去重和记录。帧尺寸和帧率通过信号摘要提供。
 
 `offline_intervals` 始终为数组，由持久化状态变化产生。返回与最近 24 小时相交的最近 50 条区间，最新在先，保留原始起止时间。仍在离线的条目是 `{"from_ms":...,"to_ms":null}`，服务重启后仍能查询，重新在线时填上结束时间。
 
@@ -625,7 +625,7 @@ data: {"seq":39,"ts_ms":1796163719507,"kind":"device_status","turn_id":null,"dat
 
 `target` 对应主板输出的 `oled`、`servo`、`speaker`，`kind` 为 `display`、`gesture`、`sound` 或 `voice`。`detail` 是文本，屏幕的两行由换行符分隔。手动触发时 `trigger` 为 `manual`，`decision_id` 为 `null`。`duration_ms` 是从记录请求到记录回执的毫秒数。进行中 `result`、`error` 和 `duration_ms` 均为 `null`。结束时结果为 `ok`、`failed`、`timeout` 或 `skipped`。板端 `busy` 和 `expired` 归入 `failed`。未初始化的输出记为 `skipped / not_initialized`。板端状态不明时会阻止后续动作下发，记录 `board_state_unknown`。
 
-`planned_outputs` 记录应用模式和语音开关前配置的通道，取值为 `display`、`gesture`、`sound`、`voice`。文字及表情共用 `display`。`delivered_outputs` 记录服务已发起板端 HTTP POST 的通道，执行结果仍由 `result` 和 `error` 表达。`suppressed_outputs` 记录下发前省略的 `{kind, reason}`，原因包括 `interaction_mode_focus`、`voice_disabled`、`voice_cache_missing`、`not_initialized`、`board_unconfigured`、`board_offline`、下发前的 `timeout` 和 `interrupted`。正在等待下发的通道暂时只出现在计划列表。
+`planned_outputs` 记录应用模式和语音开关前配置的通道，取值为 `display`、`gesture`、`sound`、`voice`。文字及表情共用 `display`。`delivered_outputs` 记录服务已发起板端 HTTP POST 的通道，执行结果仍由 `result` 和 `error` 表达。`suppressed_outputs` 记录下发前省略的 `{kind, reason}`，原因包括 `interaction_mode_focus`、`voice_disabled`、`voice_cache_missing`、`not_initialized`、`board_unconfigured`、`board_offline`、下发前的 `timeout` 和 `interrupted`。正在等待下发的通道只出现在计划列表。
 
 每个 `action_id` 的首条 `action_result` SSE 记录请求，`result` 为 `null`。第二条报告服务当时获取的结果。超时或取消后，若确认板端终态，同一动作会发布更晚的结果。`data` 均为上述动作对象，外层 `seq` 与设备及决策事件共用。面板按 `action_id` 比较序号。仅应用更大的 SSE 序号，GET 的 `as_of_seq` 大于等于已有单条动作序号时才覆盖。
 
@@ -641,7 +641,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 手动测试可附上 `request_id`，例如 `{"target":"all","request_id":"panel-test_1"}`。它必须是 1–64 个 ASCII 字母、数字、下划线或连字符组成的字符串。服务将原值保存到这组产生的每条动作记录，并通过测试成功响应的 `actions`、`GET /dashboard/actions` 和请求及回执两条 `action_result` 返回。未传时或由决策触发时返回 `null`。
 
-`request_id` 是手动动作的幂等键。首次通过请求体校验、设备预检和限流时登记，并返回 `replayed: false`。已完成结果的缓存只在本进程内有效，以首次受理起计 60 秒。命中幂等键时返回 `replayed: true`，`group_id`、`actions` 和 `min_interval_ms` 与首次结果相同。同一组仍在执行时，重复请求等待该组完成。重复请求不下发动作、不产生新记录或 SSE，也不受 3 秒限流。首组完成且 60 秒窗口结束后，同一个键可受理为新动作。HTTP 422、409 和 429 拒绝的请求不会登记键或创建动作记录。服务重启后不保证去重。未带 `request_id` 的请求每次独立处理，并返回 `replayed: false`。
+`request_id` 是手动动作的幂等键。首次通过请求体校验、设备预检和限流时登记，并返回 `replayed: false`。已完成结果的缓存只在本进程内有效，以首次受理起计 60 秒。命中幂等键时返回 `replayed: true`，`group_id`、`actions` 和 `min_interval_ms` 与首次结果相同。同一组仍在执行时，重复请求等待该组完成。重复请求不下发动作、不产生新记录或 SSE，也不受 3 秒限流。首组完成且 60 秒窗口结束后，同一个键可受理为新动作。HTTP 422、409 和 429 拒绝的请求不会登记键或创建动作记录。幂等缓存作用于当前服务进程。未带 `request_id` 的请求每次独立处理，并返回 `replayed: false`。
 
 整组的设备预检仅在主板未配置、离线或三个输出都未初始化时拒绝，返回 HTTP 409 及 `{"detail":{"code":"board_unconfigured"}}`、`board_offline` 或 `not_initialized` 对应的错误码。单独测试某个输出时，未初始化或忙碌的预检也可返回 409。手动触发最小间隔为 3000 毫秒，触发过密时在下发前返回 HTTP 429 与 `{"detail":{"code":"rate_limited","retry_after_ms":3000}}`，等待时长以实际响应为准。
 
@@ -698,7 +698,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 正式模式下自动提醒的动作组至少有一项成功时，组结束 300 ms 后打开收音窗口，OLED 第二行显示 `Listening...`。窗口最长 6 秒，检测到说话后按 Silero 的最短静音配置切段并结束。面板先提交该提醒的反馈时立即关闭窗口。面板手动动作测试和基线模式的提醒不打开窗口。识别出接受或暂缓时，更新该建议的反馈。未匹配时保留待回应状态。没有说话时直接结束。决策列表、详情和 `decision` 事件的 `feedback_source` 取 `null`（未回答）、`panel` 或 `voice`。
 
-开窗前 300 毫秒内若检测到至少 250 毫秒连续语音，且语音在开窗后继续进行，服务暂按环境声处理。环境声持续到窗口结束且未出现至少 300 毫秒的停顿时，窗口结果为 `ambient`。停顿达到 300 毫秒后，随后的语音进入正常回答流程。环境声不送识别，也不写反馈或播报未听清。其余窗口只接受不超过 8 词、有效说话累计不超过 4 秒的回答。去掉标点后，`yes`、`yeah`、`yep`、`ok`、`okay`、`no` 仅在整句不超过 4 词时匹配为单独关键词。`not now`、`sounds good` 等其他匹配仍受全局词数和时长限制。识别未得到任何词时以 `silence` 结束，`word_count` 为 0，也不播报未听清。识别到词但超限、匹配不到或意图冲突时为 `unknown`。
+开窗前 300 毫秒内若检测到至少 250 毫秒连续语音，且语音在开窗后继续进行，服务先按环境声处理。环境声持续到窗口结束且未出现至少 300 毫秒的停顿时，窗口结果为 `ambient`。停顿达到 300 毫秒后，随后的语音进入正常回答流程。环境声不送识别，也不写反馈或播报未听清。其余窗口只接受不超过 8 词、有效说话累计不超过 4 秒的回答。去掉标点后，`yes`、`yeah`、`yep`、`ok`、`okay`、`no` 仅在整句不超过 4 词时匹配为单独关键词。`not now`、`sounds good` 等其他匹配仍受全局词数和时长限制。识别未得到任何词时以 `silence` 结束，`word_count` 为 0，也不播报未听清。识别到词但超限、匹配不到或意图冲突时为 `unknown`。
 
 | 服务配置 | 默认值 | 用途 |
 | --- | ---: | --- |
@@ -729,7 +729,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 ### 手动语音自检
 
-`sm voice selftest` 向本地 Agent 发送 `POST /voice/selftest`，请求体为 `{"volume":0.15}`。服务须没有进行中的会话或动作、已准备配置的收音来源和识别器并连接已初始化的主板喇叭。先运行 `sm voice build --provider voicestudio` 缓存两条自检测试音。每句先开独立收音窗口完成环境判断，再由主板实际播放测试音。自检不绑定提醒、不写反馈，也不产生 `voice_window` SSE。未满足前置条件时返回 HTTP 409。
+`sm voice selftest` 向本机服务 发送 `POST /voice/selftest`，请求体为 `{"volume":0.15}`。服务须没有进行中的会话或动作、已准备配置的收音来源和识别器并连接已初始化的主板喇叭。先运行 `sm voice build --provider voicestudio` 缓存两条自检测试音。每句先开独立收音窗口完成环境判断，再由主板实际播放测试音。自检不绑定提醒、不写反馈，也不产生 `voice_window` SSE。未满足前置条件时返回 HTTP 409。
 
 响应包含 `passed` 和 `clips`，每条报告 `expected`、`intent`、`passed`、`reason`、`word_count`、`speech_ms`、`after_playback_ms`、`peak_pcm16`、`rms_dbfs`、`snr_db` 和 `error`。耗时从主板播放完成回执算到得出结果。信噪比用环境检查阶段估计底噪，无法估计时为 `null`。响应和终端输出均不包含转写，自检录音仅在内存处理。
 

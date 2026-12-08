@@ -1,65 +1,212 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
+    <img src="docs/readme/hero-light.gif" alt="StudyMate, the study companion that protects your attention" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="#film">Film</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#documentation">Docs</a>
+</p>
+
 # StudyMate
 
-StudyMate 是 Columbia EECS 4764 的桌面学习助理。本机感知和决策服务结合学习状态、会话记录与环境读数，在适当的停顿提供短休、通风或收尾建议。
+**The study companion that protects your attention.**
+
+StudyMate is a plush on the desk and a service on the laptop. It reads your focus from the laptop camera and keyboard activity, and the air from a CO₂ sensor. It tracks how long you have studied against your goal. At a natural pause it decides whether to suggest a short break, an open window or a wrap-up, or to stay quiet. Real-time decisions run on the laptop. After each session, a personal adapter learns from your answers and goes live only if a replay of your history shows it interrupts less.
+
+## Film
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=rjbqR2Djkjc"><img src="docs/readme/film.png" alt="Watch the film (2:56)" width="100%"></a>
+</p>
+
+<p align="center"><a href="https://www.youtube.com/watch?v=rjbqR2Djkjc">Watch the film (2:56)</a></p>
+
+## One study session
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=rjbqR2Djkjc">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/moments-dark.png">
+      <img src="docs/readme/moments-light.png" alt="One study session, five moments: it listens, watches and stays quiet, reads the air, remembers, and knows when to stop." width="100%">
+    </picture>
+  </a>
+</p>
+
+| Moment | | What happens |
+| --- | --- | --- |
+| 01 · Start | It listens. | You say the subject and the time. The session starts by voice. |
+| 02 · Focus | It watches, and stays quiet. | Local perception recognizes you and tracks focus. Hard rules hold every reminder until a pause. |
+| 03 · Break | It reads the air. | When CO₂ builds up, it suggests opening a window at the next pause. |
+| 04 · Recall | It remembers. | Ask how long you studied. It answers from your own session records. |
+| 05 · Wrap-up | It knows when to stop. | At your goal, it can suggest wrapping up at the next pause; in Buddy mode the arm rises. It summarizes the session and saves it to your study log. |
+
+## Highlights
+
+- **Decisions run on the laptop.** Hard rules gate every decision. An XGBoost base model then scores five actions. The model file is 583,563 bytes. Preprocessing and prediction take a median 626.62 µs per card on one CPU thread (Apple M3 Max). [Model selection](docs/model-selection.md)
+- **A personal adapter, behind a replay gate.** After each session, the service fits a linear offset and a residual tree on your valid feedback. A candidate goes live only if, replayed on your past feedback, neither weighted log loss nor false interruptions increase. Every version can be compared and rolled back. [Architecture](docs/architecture.md#个人适配器与回放闸门)
+- **Local perception that knows it is you.** MediaPipe pose and face landmarks give the activity state. YuNet and SFace verify identity. Enrollment stores one face embedding, written atomically with `0600` permissions. [Perception](docs/perception.md)
+- **A local voice pipeline.** Silero VAD segments speech, Parakeet transcribes it, and sentence embeddings map English commands to intents. Low-confidence intents and free replies go to a local Ollama model. Free replies get read-only tools, so only explicit commands change a session. [Voice](docs/voice.md)
+- **Authenticated, acknowledged, idempotent device output.** Every board action carries a token and an action ID. The main board deduplicates recent IDs and reports a receipt for each. The host recovers lost requests by ID, and the board drives one output at a time. [Firmware](firmware/README.md#主板动作)
+- **Live events that resume.** Inputs are deduplicated by `event_id`. Every live event carries an `epoch` and a strictly increasing `seq`. The panel reconnects from its last `seq`, and a stale `epoch` gets HTTP 409 so the panel rebuilds from a fresh snapshot. [Service contract](docs/dashboard-service-contract.md#探针和心跳)
+- **Privacy by construction.** Camera frames, face crops and microphone audio are processed in memory. The database stores no frames, recordings, screen content, keystrokes or window titles. [Privacy](#privacy)
+
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/system-dark.png">
+    <img src="docs/readme/system-light.png" alt="A plush on the desk, a laptop beside it." width="100%">
+  </picture>
+</p>
+
+<details>
+<summary>Text version of the system diagram</summary>
 
 ```mermaid
 flowchart LR
-  Webcam["本机摄像头与键鼠活动"] --> Perception["本机感知"]
-  Camera["XIAO ESP32-S3 Sense"] -->|MJPEG| Relay["本机共享视频转发"]
+  Webcam["Laptop camera and keyboard/mouse activity"] --> Perception["Local perception"]
+  Camera["XIAO ESP32-S3 Sense"] -->|MJPEG| Relay["Shared video relay"]
   Relay --> Perception
-  Relay --> Panel["开发面板"]
-  Camera -->|麦克风 PCM| Service["本机服务"]
-  Perception -->|状态快照| Service
-  Main["Feather ESP32 V2"] -->|环境读数、加速度、拍打| Service
-  Service -->|OLED、舵机、提示音、语音| Main
-  Service <-->|API 与实时事件| Panel
-  Service <-->|会话、反馈、画像与适配器| DB["本机 SQLite"]
+  Relay --> Panel["Dev panel"]
+  Camera -->|Microphone PCM| Service["StudyMate service"]
+  Perception -->|State snapshots| Service
+  Main["Feather ESP32 V2"] -->|Air readings, motion, taps| Service
+  Service -->|OLED, servo, chime, voice| Main
+  Service <-->|API and live events| Panel
+  Service <-->|Sessions, feedback, profile, adapters| DB["Local SQLite"]
 ```
 
-## 功能
+</details>
 
-| 功能 | 实现 |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/decide-dark.png">
+    <img src="docs/readme/decide-light.png" alt="It knows when to speak. And when to stay quiet." width="100%">
+  </picture>
+</p>
+
+Two interaction modes share the same decisions. In Focus, reminders appear as OLED text and eyes. In Buddy, they can also use the arm, a chime and voice. A double tap on the plush switches modes; a single tap starts or ends a conversation. Each decision is logged with its inputs, the rules it hit and the class probabilities. [Architecture](docs/architecture.md)
+
+## Results
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/results-dark.png">
+    <img src="docs/readme/results-light.png" alt="Seven models, one benchmark. Then a layer that learns you." width="100%">
+  </picture>
+</p>
+
+- **Base model.** On 2,000 synthetic in-distribution scenario cards (vignettes-v2), XGBoost with duration-ratio features reaches 99.70% accuracy, the highest of seven candidates. It also leads on the distribution-shift set at 99.45%. It misses no reminders (0/637) and makes false interruptions on 0.44% of quiet cards (6/1,363). [Model selection](docs/model-selection.md)
+- **Personal adapter.** In simulated users over 8 seeds, the adapter learns from the first 10 sessions. On session 11, false interruptions for the four non-control user types fall from 7.99% to 3.51%, and action agreement rises from 79.33% to 82.06%. The control user is unchanged. [Design](data/personas-v1/EXPERIMENT.md) · [Results and learning curves](data/personas-v1/RESULTS.md)
+
+## Quick start
+
+Requirements: uv, Python 3.12+, Node.js 20+ and FFmpeg. On macOS, XGBoost needs `libomp`. Session summaries and text chat use the Codex CLI, installed and logged in. Run all commands from the repository root.
+
+1. Wire the boards and flash the firmware. Put the laptop and both boards on the same Wi-Fi network. Connect both boards over USB and register them; this also provisions the action and microphone tokens. [Hardware](docs/hardware.md) · [Firmware](firmware/README.md)
+
+   ```sh
+   uv run --locked sm devices find
+   ```
+
+2. Build the dev panel and download the perception models. [Perception](docs/perception.md)
+
+   ```sh
+   npm --prefix web ci && npm --prefix web run build
+   uv run --locked --extra perception python -m perception.download_models
+   ```
+
+3. Copy the daily configuration, then install the speech models, Ollama and a voice back end, and build the fixed prompts. [Voice](docs/voice.md)
+
+   ```sh
+   mkdir -p data/local
+   cp -n examples/mvp-service.toml data/local/voice-service.toml
+   ```
+
+4. Start the service.
+
+   ```sh
+   uv run --locked --extra model --extra perception --extra voice sm serve --service-config data/local/voice-service.toml
+   ```
+
+Open the [dev panel](http://127.0.0.1:8710/). In the video and perception section (视频和感知), check the frame and click 登记本人 to enroll. Check board status under connection and devices (连接和设备). To talk, tap the plush once, or open 对话 in the top bar and turn on continuous conversation. [Devices and feedback](docs/feedback-integration.md)
+
+## Hardware
+
+| Part | Role |
 | --- | --- |
-| 桌面设备 | Feather 主板连接 SCD4x、ADXL345、OLED、舵机和扬声器。XIAO 摄像头板提供视频和麦克风输入。 |
-| 感知与视频 | 本机摄像头与键鼠空闲信号提供学习状态。开发面板与感知可共享 XIAO 的一路视频转发。本人登记持久化，服务重启后自动加载。 |
-| 交互模式 | 单次拍打开始或结束连续对话，双次拍打在专注（Focus）和陪伴（Buddy）之间切换。专注的自动提醒使用 OLED 文字和表情，陪伴按配置使用 OLED、舵机、提示音与语音。 |
-| 本机连续语音 | Silero 分段、Parakeet 识别、Ollama 处理对话。本地句向量与 Ollama 识别英文指令，可开始、暂停或继续学习、切换模式及查询会话统计。 |
-| 本机决策与记忆 | XGBoost 底座结合硬规则生成建议。段后整理使用有效反馈拟合个人适配器，通过历史回放检查后热更新。结构化会话、文字小结与有依据的画像保存在本机。 |
-| 开发面板 | 显示感知、设备、三轴加速度、决策、实时回执、会话和画像，支持手动触发设备动作及选择声线。 |
+| Adafruit Feather ESP32 V2 | Main board, MicroPython. Reads the air, drives the outputs. |
+| SCD4x | CO₂, temperature and humidity |
+| ADXL345 | Three-axis acceleration and tap detection |
+| OLED FeatherWing 128×32 | Eyes, readings and short text |
+| MS18 micro servo | The arm |
+| MAX98357A + 4 Ω speaker | Chime and voice |
+| Seeed XIAO ESP32-S3 Sense | Camera board, Arduino. MJPEG video and microphone PCM. |
 
-## 快速开始
+Full bill of materials, pin-by-pin wiring and power: [Hardware](docs/hardware.md).
 
-准备 uv、Python 3.12 或更高版本、Node.js 20 或更高版本和 FFmpeg。macOS 上运行 XGBoost 需要 `libomp`。以下命令在仓库根目录执行。
+## Repository structure
 
-1. 按接线表部署主板和摄像头板固件，将电脑和两块板接入同一网络。用 USB 连接两块板，运行 `uv run --locked sm devices find` 登记设备并配置鉴权。 [硬件接线](docs/hardware.md) · [固件部署](firmware/README.md)
-2. 运行 `npm --prefix web ci && npm --prefix web run build` 构建面板，再运行 `uv run --locked --extra perception python -m perception.download_models` 下载感知模型。 [感知与登记](docs/perception.md)
-3. 把 [日常服务配置](examples/mvp-service.toml) 复制到 `data/local/voice-service.toml`。该配置从电脑摄像头获取学习状态，从主板读取环境数据，并在首次有效自然停顿询问精力。按语音文档安装识别模型、Ollama 和语音合成后端，配置声线并构建固定播报。只用面板和 OLED 时，在本机配置中设置 `voice_enabled = false` 和 `voice_input = "none"`。 [语音配置](docs/voice.md)
-
-```sh
-uv run --locked --extra model --extra perception --extra voice sm serve --service-config data/local/voice-service.toml
-```
-
-打开 [开发面板](http://127.0.0.1:8710/)，在「视频和感知」区块确认画面并点击「登记本人」，在「连接和设备」核对设备状态。在顶栏打开「对话」，选择「连续对话」并开启「对话模式」，也可以单次拍打开始对话。 [环境采集与设备反馈](docs/feedback-integration.md)
-
-## 评估
-
-- 决策模型使用带派生比值特征的 XGBoost。它在 vignettes-v2 的 2,000 张同分布合成情景卡上取得对比中最高的 99.70% 准确率，误打扰率为 0.44%，漏建议率为 0%。 [模型评估](docs/model-selection.md)
-- 在八个种子的合成用户模拟中，适配器使用前十段会话学习，在第十一段将四类非对照用户的平均误打扰率由 7.99% 降至 3.51%，动作一致率由 79.33% 升至 82.06%。 [实验设计](data/personas-v1/EXPERIMENT.md) · [结果和学习曲线](data/personas-v1/RESULTS.md)
-
-## 数据与隐私
-
-摄像头画面、人脸裁剪和语音录音在内存中处理。本人登记只保存特征向量与登记元数据，文件权限为 `0600`。学习事件、会话记录、画像、适配器、对话转写和已播放的回复可写入本机 SQLite。选择可选的云端语音配置时，转写或音频与必要的对话上下文按配置发送到语音服务。 [语音配置](docs/voice.md)
-
-生成会后小结、画像提议和文字回复时，`codex_cli` 后端通过 Codex CLI 将任务所需的会话记录及上下文发送给云端模型。
-
-## 开发与部署
-
-| 目录 | 内容 |
+| Directory | Contents |
 | --- | --- |
-| `src/studymate/agent/` | 本机服务、决策、会话、记忆与语音 |
-| `perception/` | 本机感知、身份登记、校准与预览 |
-| `firmware/` | 主板 MicroPython 固件与摄像头板 Arduino 固件 |
-| `web/` | React、TypeScript 和 Vite 开发面板 |
-| `data/`、`experiments/` | 合成数据、实验设计与评估 |
+| [`src/studymate/agent/`](src/studymate/agent/) | The service: event intake, session state, hard rules and decisions, personal adapter, memory, device actions, voice, HTTP API and CLI (`sm`) |
+| [`perception/`](perception/) | Local perception: video sources, pose and face landmarks, identity enrollment, calibration, expression, preview and labeled evaluation |
+| [`firmware/`](firmware/) | Main board MicroPython firmware and camera board Arduino firmware |
+| [`web/`](web/) | Dev panel in React, TypeScript and Vite |
+| [`models/`](models/) | Trained XGBoost base model and its model card |
+| [`data/`](data/) | Synthetic scenario cards (vignettes-v1, vignettes-v2) and the simulated-user experiment (personas-v1) |
+| [`experiments/`](experiments/) | Decision model comparisons with reports, results and reproduction scripts |
+| [`examples/`](examples/) | Service configuration and example input events |
+| [`scripts/`](scripts/) | Voice intent evaluation |
+| [`tools/`](tools/) | Perception relay across computers, main board file maintenance, OLED priority check |
+| [`tests/`](tests/) | Python test suite and the voice intent holdout set |
+| [`docs/`](docs/) | Documentation and README figures |
 
-[服务与开发](docs/development.md) · [服务契约](docs/dashboard-service-contract.md) · [测试](docs/testing.md) · [基线采集](docs/baseline-collection.md)
+## Documentation
+
+| Document | Covers |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Modules, data flow, state, decisions, adapter, design decisions and defaults |
+| [Model selection](docs/model-selection.md) | Problem, features, candidates, experiment design, results and the adapter evaluation |
+| [Hardware](docs/hardware.md) | Bill of materials, wiring, discovery and authentication |
+| [Firmware](firmware/README.md) | Main board deployment, actions and receipts, OLED expressions; [camera board](firmware/camera/README.md) |
+| [Perception](docs/perception.md) | Models, enrollment, calibration, video sources, expression thresholds |
+| [Voice](docs/voice.md) | Prompts, microphones, recognition, intents, conversation, voices |
+| [Devices and feedback](docs/feedback-integration.md) | Taps, interaction modes, OLED priority, perception on another computer |
+| [Development](docs/development.md) | Service, inputs, model training, session records, dev panel |
+| [Service contract](docs/dashboard-service-contract.md) | HTTP and SSE interface between service and panel |
+| [Testing](docs/testing.md) | Automated tests, device checks, offline evaluation |
+| [Baseline collection](docs/baseline-collection.md) | Shadow decisions without board reminders |
+
+## Privacy
+
+Camera frames, face crops and microphone audio are processed in memory. Enrollment keeps one face embedding and its metadata, with file permissions `0600`. Study events, session records, the profile, adapter versions, conversation transcripts and spoken replies can be written to the local SQLite database. Frames, recordings, screen content, keystrokes and window titles are not.
+
+Two paths send data off the laptop, and both follow your configuration:
+
+- Session summaries, profile proposals and text chat run through the Codex CLI, which sends the session records and context each task needs to a cloud model. These tasks run only when the Codex CLI is installed and logged in.
+- The optional OpenAI voice configuration sends the question audio or its transcript, plus recent conversation context, to the realtime API. The default local voice configuration sends nothing. [Voice](docs/voice.md)
+
+Decisions, perception, identity verification and the default voice pipeline stay on the laptop.
+
+## Team and acknowledgments
+
+Columbia EECS 4764 (AIoT) Fall 2026 · Group 8: Yuxuan Lin, Muyun Yang, Jinglin Xie.
+
+StudyMate builds on MediaPipe, OpenCV Zoo (YuNet, SFace), sherpa-onnx (Silero VAD, Parakeet), all-MiniLM-L6-v2, Ollama, Kokoro-82M and XGBoost, each under its own license. The OLED eyes use [MicroPython RoboEyes](https://github.com/mchobby/micropython-roboeyes) (GPL-3.0) and FBGFX `fbutil.py`, which are downloaded during deployment and not included in this repository.
+
+The plush is shaped like a Minion. The Minions characters are © Universal Pictures / Illumination.
+
+## License
+
+[MIT](LICENSE) © 2026 Yuxuan Lin, Muyun Yang, Jinglin Xie. Third-party components keep their own licenses.

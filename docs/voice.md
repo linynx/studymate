@@ -1,5 +1,7 @@
 # 语音播报、麦克风和对话
 
+语音链路默认在本机运行：Silero VAD 分段，Parakeet 识别，句向量匹配英文指令，Ollama 处理低置信度意图和自由回复。本文说明播报、收音、对话、意图和声线的配置。设计理由见 [架构](architecture.md#本机语音链路)。
+
 ## 固定播报与收音
 
 安装 FFmpeg。示例配置使用本机对话和 VoiceStudio。先把示例配置复制到 `data/local/voice-service.toml`，再在 VoiceStudio 保存所需声线，将本机配置的 `voice_name` 设为该名称。用同一份配置构建固定播报和启动服务。
@@ -108,7 +110,7 @@ curl -fL https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/m
 uv run --locked --extra voice python scripts/evaluate_voice_intents.py
 ```
 
-英文评估集在 `tests/data/voice-intent-holdout.json`。评估输出区分直接分类和 Ollama 判定耗时，并分别报告指令准确率与闲聊误触发率。
+英文评估集 `tests/data/voice-intent-holdout.json` 有 120 句，十个指令意图各 10 句，另有 20 句闲聊。脚本先检查评估句与训练示例没有重复，再报告整体准确率、指令准确率、闲聊误触发率，以及直接分类和 Ollama 判定两条路径各自的耗时中位数和 p95。
 
 ## 安装 Kokoro-82M
 

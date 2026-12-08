@@ -1,5 +1,7 @@
 # 硬件清单、接线与设备接入
 
+桌面设备由主板和摄像头板组成。本文给出硬件清单、逐引脚接线、联网、设备发现和鉴权步骤。设备输出的鉴权、回执与去重设计见 [架构](architecture.md#设备鉴权回执幂等与去重)。
+
 ## 硬件清单
 
 | 硬件 | 数量 | 用途 |
@@ -44,7 +46,7 @@
 uv run sm devices find
 ```
 
-`sm devices find` 把当前板端地址写入被 Git 忽略的 `data/local/devices.toml`，并重启通过 REPL 查询的 MicroPython 板以恢复开机程序。Arduino 摄像头板通过 USB CDC 查询，运行时无需重启。显式配置 `main_url`、`camera_url` 时优先使用显式值。仅显式设置 `camera_url` 可单独轮询摄像头板。设备和信号可在 `GET /dashboard/devices` 查看，板子掉线时环境视为缺失，恢复联网后继续采集。Agent 服务仍只监听回环地址。 [设备接口契约](dashboard-service-contract.md#设备和信号)
+`sm devices find` 把当前板端地址写入被 Git 忽略的 `data/local/devices.toml`，并重启通过 REPL 查询的 MicroPython 板以恢复开机程序。Arduino 摄像头板通过 USB CDC 查询，运行时无需重启。显式配置 `main_url`、`camera_url` 时优先使用显式值。仅显式设置 `camera_url` 可单独轮询摄像头板。设备和信号可在 `GET /dashboard/devices` 查看，板子掉线时环境视为缺失，恢复联网后继续采集。本机服务只监听回环地址。 [设备接口契约](dashboard-service-contract.md#设备和信号)
 
 动作和麦克风令牌也通过 `sm devices find` 配置。首次运行会生成令牌，通过 USB 同步给发现的主板、Arduino 摄像头板，并写入本机私有配置。日常配置的 `decision_mode = "live"` 按决策发送主板动作。开发面板的手动测试也可在 `baseline` 模式使用。设置 `voice_enabled = true` 可启用播报。下例配置短休动作组。
 
