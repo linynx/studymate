@@ -18,6 +18,7 @@ from perception.evaluate import (
     EvaluationRecorder, PREP_SECONDS, SAMPLE_SECONDS, nonnegative_seconds, positive_seconds,
 )
 from perception.expression import ExpressionDetector
+from perception.fit_expression import load_thresholds
 from perception.identity import SFACE_MODEL_NAME, SFACE_MODEL_VERSION, TargetVerifier
 from perception.interface import STATE_PATH_ENV, StatePublisher
 from perception.local_preview import LocalPerceptionServer
@@ -208,6 +209,7 @@ def parse_args(argv=None):
     parser.add_argument("--uncalibrated-idle-seconds", type=float, default=DEFAULT_IDLE_SECONDS)
     parser.add_argument("--eval-duration", type=positive_seconds, default=SAMPLE_SECONDS)
     parser.add_argument("--eval-prep", type=nonnegative_seconds, default=PREP_SECONDS)
+    parser.add_argument("--expression-profile", type=Path, help="Optional facial-action threshold JSON")
     parser.add_argument("--eval-mode", choices=("activity", "expression"), default="activity")
     parser.add_argument(
         "--state-path", type=Path, metavar="PATH",
@@ -250,6 +252,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    thresholds = load_thresholds(args.expression_profile) if args.expression_profile else None
     managed = is_managed()
     try:
         classifier = ActivityClassifier()
@@ -277,7 +280,10 @@ def main(argv=None):
     recorder = EvaluationRecorder(args.eval_mode, args.eval_duration, args.eval_prep)
     smoother = ActivitySmoother()
     publisher = StatePublisher(args.state_path)
-    expression_detector = ExpressionDetector()
+    expression_detector = (
+        ExpressionDetector(thresholds=thresholds)
+        if thresholds is not None else ExpressionDetector()
+    )
 
     last_print = float("-inf")
     last_offline = None

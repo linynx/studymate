@@ -119,6 +119,7 @@ class EvaluationRecorder:
             self.write(
                 "sample", **common,
                 facial_expression=expression["facial_expression"],
+                expression_scores=expression.get("scores", {}),
                 expression_valid=expression["expression_valid"],
                 robot_expression_hint=expression["robot_expression_hint"],
             )

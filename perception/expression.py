@@ -7,6 +7,7 @@ import cv2
 import mediapipe as mp
 
 from perception.camera import Camera
+from perception.fit_expression import DEFAULT_THRESHOLDS, predict
 from perception.identity import TargetVerifier
 
 
@@ -27,7 +28,8 @@ class ExpressionDetector:
         "unknown": "neutral",
     }
 
-    def __init__(self, hold_seconds=0.8):
+    def __init__(self, hold_seconds=0.8, thresholds=None):
+        self.thresholds = DEFAULT_THRESHOLDS if thresholds is None else thresholds
 
         options = mp.tasks.vision.FaceLandmarkerOptions(
             base_options=mp.tasks.BaseOptions(
@@ -155,18 +157,8 @@ class ExpressionDetector:
 
         jaw = blendshapes["jawOpen"]
 
-        # Initial expression rules.
-        if smile >= 0.45:
-            raw = "smile"
-
-        elif jaw >= 0.35:
-            raw = "mouth_open"
-
-        elif brow >= 0.02:
-            raw = "brow_furrow"
-
-        else:
-            raw = "neutral"
+        scores = {"smile": smile, "brow_furrow": brow, "mouth_open": jaw}
+        raw = predict(scores, self.thresholds)
 
         stable = self.smooth(raw)
 
@@ -176,11 +168,7 @@ class ExpressionDetector:
             "facial_expression": stable,
             "robot_expression_hint":
                 self.ROBOT_MAPPING[stable],
-            "scores": {
-                "smile": round(smile, 4),
-                "brow_furrow": round(brow, 4),
-                "mouth_open": round(jaw, 4),
-            },
+            "scores": scores,
         }
 
     def smooth(self, raw):
