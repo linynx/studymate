@@ -794,3 +794,15 @@ def test_ventilation_reminder_reads_its_decision_and_keeps_every_audited_channel
             assert service.actions.decision_plans("ventilate", plans, SimpleNamespace(snapshot={})) == plans
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("expression", ["supportive", "surprised", "thinking", "relaxed", "reminder", "standby"])
+def test_custom_expression_reaches_the_board_through_the_normal_action_api(main_board, expression):
+    async def run():
+        async with action_api(main_board) as (client, service, _, _):
+            response = await client.post("/dashboard/actions/test", json={"target": "oled", "expression": expression})
+            result = response.raise_for_status().json()
+            assert [item["result"] for item in result["actions"]] == ["ok"]
+            assert main_board.posts[-1][1] == "display"
+            assert main_board.posts[-1][2]["expression"] == expression
+    asyncio.run(run())

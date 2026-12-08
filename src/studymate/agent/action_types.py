@@ -12,7 +12,10 @@ ActionResult = Literal["accepted", "done", "busy", "expired", "error"]
 Target = Literal["oled", "servo", "speaker"]
 PanelKind = Literal["display", "gesture", "sound", "voice"]
 PanelResult = Literal["ok", "failed", "timeout", "skipped"]
-Expression = Literal["blink", "happy", "tired", "listening", "focus", "buddy"]
+Expression = Literal[
+    "blink", "happy", "tired", "listening", "focus", "buddy",
+    "supportive", "surprised", "thinking", "relaxed", "reminder", "standby",
+]
 InteractionMode = Literal["focus", "buddy"]
 InteractionModeSource = Literal["tap", "voice", "panel"]
 TARGETS = {"display": "oled", "gesture": "servo", "sound": "speaker", "voice": "speaker"}
