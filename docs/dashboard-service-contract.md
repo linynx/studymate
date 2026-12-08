@@ -1,6 +1,6 @@
 # 开发面板服务契约
 
-示例使用合成数据。部分响应省略不相关的字段，长 ID 已缩短。
+以下示例展示响应节选。
 
 ## 状态和来源
 
@@ -8,46 +8,27 @@
 
 ```json
 {
-  "started_ms": 1796163706115,
+  "started_ms": 1799999970000,
   "state": {
     "perception": {
       "raw_activity": "pause",
       "activity": "pause",
       "target_status": "verified",
-      "reason": "synthetic_fixture",
+      "reason": "uncalibrated_fallback",
       "facial_expression": "neutral",
       "online": true,
-      "timestamp": "2026-12-01T22:21:47.469064+00:00",
+      "timestamp": "2027-01-15T08:00:00Z",
       "state_duration_seconds": 30
     }
   }
 }
 ```
 
-`GET /health` 的 `sources[来源名]` 提供 `slot`、`source_type` 和 `data_origin`。`slot` 为 `personal` 或 `environment`，`source_type` 为 `http`、`file` 或 `simulated`。无插槽的命令、未记录接入方式的旧数据及还没有可确认来源的数据，对应字段为 `null`。个人信号和环境读数的有效期在顶层，单位为秒，直接读取生效中的配置。顶层 `now_ms` 为服务当前 Unix 毫秒。`seq` 是服务 SSE 最后分配的序号，`latest_event_seq` 为同值的兼容字段。空日志的序号为 `0`，删除历史事件后仍保留游标。
-
-`GET /health` 的 `config_profile` 为 `standard` 或 `demo`。面板在 `demo` 时显眼标记「演示参数」，使用 `config_differences` 展示数值。标准模式的 `config_differences` 是空数组。示例演示配置得到以下差异，`key` 使用配置文件的点分节名。
-
-```json
-{
-  "config_profile": "demo",
-  "config_differences": [
-    {"key":"agent.policy.cooldown_seconds","standard":300,"demo":60},
-    {"key":"agent.policy.max_suggestions","standard":3,"demo":6},
-    {"key":"agent.policy.repeated_rejection_cooldown_seconds","standard":900,"demo":180},
-    {"key":"agent.policy.spacing_seconds","standard":600,"demo":120},
-    {"key":"agent.probes.count","standard":2,"demo":0},
-    {"key":"agent.state.auto_away_rest_seconds","standard":120,"demo":30},
-    {"key":"consolidation_min_minutes","standard":5,"demo":1}
-  ]
-}
-```
-
-`/decisions`、各决策的详情与 SSE 事件、会话列表、`/records` 的会话记录及小结也返回 `config_profile`。既有会话与决策记录默认 `standard`，旧 SSE 事件缺少该字段时按 `standard` 显示。决策记录使用作出决策时的配置，进行中的会话只要使用过演示配置就保留 `demo` 标记。画像提议引用演示会话、关联输入或对话时返回 `demo_evidence`。个人习惯时长、历史接受率及后续从会话抽取的训练依据均排除演示、模拟及回放会话。
+`GET /health` 的 `sources[来源名]` 提供 `slot`、`source_type` 和 `data_origin`。`slot` 为 `personal` 或 `environment`，常用的 `source_type` 有 `http`、`file` 和 `device`。无对应信息时字段为 `null`。个人信号和环境读数的有效期在顶层，单位为秒，直接读取生效中的配置。顶层 `now_ms` 为服务当前 Unix 毫秒。`seq` 是服务 SSE 最后分配的序号，`latest_event_seq` 的值与 `seq` 相同。空日志的序号为 `0`，删除历史事件后仍保留游标。
 
 `decision_backend` 是快循环后端，值为 `xgboost` 或 `rules`。`decision_model_version` 返回当前使用的底座 `"mvp"` 或个人版本（如 `"mvp+p4"`），规则后端为 `null`。`decision_fallback_reason` 在模型加载成功时为 `null`，回退规则时会返回原因，例如 `"model_missing"` 或 `"xgboost_unavailable"`。这些字段与对话的 `model_backend` 独立。
 
-`base_retrain_suggested` 默认是 `false`。`base_retrain_reasons` 在连续五次有新增标注的回放里损失未改善时包含 `replay_loss_not_improved`，在连续五次更新后生效的适配参数达到约束上限时包含 `adapter_at_constraint`。两个条件独立，提示出现时由人决定是否重训底座。
+`base_retrain_suggested` 默认是 `false`。`base_retrain_reasons` 在连续五次有新增标注的回放里损失未改善时包含 `replay_loss_not_improved`，在连续五次更新后生效的适配参数达到约束上限时包含 `adapter_at_constraint`。两个条件独立。
 
 `GET /health` 的 `voice` 始终是对象，包括语音关闭、依赖或模型缺失、正在加载的情形。面板可直接读取其内部状态字段。
 
@@ -56,7 +37,7 @@
   "signal_seconds": 20,
   "valid_seconds": 120,
   "now_ms": 1796163708900,
-  "epoch": "a6512ebd5a0c422f8ea5af54803de411",
+  "epoch": "…",
   "seq": 1,
   "latest_event_seq": 1,
   "decision_backend": "xgboost",
@@ -68,7 +49,7 @@
       "invalid_count": 0,
       "slot": "personal",
       "source_type": "http",
-      "data_origin": "simulated"
+      "data_origin": "real"
     }
   }
 }
@@ -82,19 +63,19 @@
 - 按时间翻页用 `order=time`。未指定 `order` 而使用任一时间条件时，也按时间排序。续页同时传 `before=next_before` 和 `before_seq=next_before_seq`，同一毫秒中的多行不会跳过。单独传 `before` 时使用严格小于该时间。
 - 双游标均为 `null` 代表已读到最后一页。建议及其反馈可从决策和 SSE 接口查看。
 
-示例请求 `GET /events?source=fixture_air&type=EnvReading&order=time&limit=1` 返回下列节选。同一毫秒的第 3 条与第 2 条分别通过首屏和续页取得。
+示例请求 `GET /events?source=main&type=EnvReading&order=time&limit=1` 返回下列节选。同一毫秒的第 3 条与第 2 条分别通过首屏和续页取得。
 
 ```json
 {
   "events": [{
     "seq": 3,
-    "event_id": "fixture-c",
-    "source": "fixture_air",
+    "event_id": "reading-3",
+    "source": "main",
     "type": "EnvReading",
     "ts_ms": 1796163706059,
     "received_ms": 1796163706068,
     "applied_ms": null,
-    "data_origin": "simulated",
+    "data_origin": "real",
     "payload": {"co2_ppm": 800, "temperature_c": 22.5, "humidity_pct": 45, "status": "valid"}
   }],
   "order": "time",
@@ -107,15 +88,16 @@
 
 ## 交互模式
 
+专注（Focus）与陪伴（Buddy）的接口值分别为 `focus` 和 `buddy`。
 `POST /interaction-mode` 接收 `{"interaction_mode":"focus"|"buddy","source":"tap"|"voice"|"panel"}`。省略 `source` 时使用 `panel`。初始模式为 `focus`，保存在服务数据库中。响应包含设置后的 `interaction_mode`、本次请求的 `source`、布尔值 `changed`、当前 `epoch` 和整数 `seq`。相同 `epoch` 和 `seq` 下，切换回执与 `GET /health` 的模式一致。
 
 模式改变时，`changed` 为 `true`，`seq` 为对应 `interaction_mode_changed` 的 SSE 序号。重复设置时，`changed` 为 `false`，`seq` 为处理请求时的全局事件游标，也就是该时刻的 `as_of_seq`。重复设置跳过设备反馈与事件发布。
 
 `GET /health` 用 `interaction_mode` 返回当前交互模式，并用 `interaction_mode_last_change` 返回最近一次实际切换的 `{source, ts_ms, seq}`。两个数值与对应 SSE 信封一致。没有实际切换时该字段为 `null`。`mode` 仍表示 `baseline` 或 `live`。每次切换在全局事件流发布 `interaction_mode_changed`，事件信封的 `data` 为 `{"interaction_mode":"buddy","source":"tap"}`。客户端断线后可按 SSE 序号补读。
 
-`focus` 的自动提醒只发送文字和表情。`buddy` 使用动作组内配置的输出通道，语音遵循服务的播报开关和缓存配置。决策规则、模型和提醒时机沿用现有行为。服务内部调用 `set_interaction_mode(mode, source=...)` 可设置来源，`actions.reminder_plans(group)` 为新提醒解析当前模式下的输出。
+专注的自动提醒发送 OLED 文字和表情。陪伴使用动作组内配置的输出通道，语音遵循播报开关和缓存配置。
 
-单击沿用 `POST /voice/conversation/start` 的可用性检查及 `/stop` 的结束行为。开始时沿用对话提示音，OLED 显示 `listening`，离开监听阶段时清除。不可用时 OLED 显示简短原因。双击切换模式，OLED 同帧显示模式文字和图标 2 秒并播放提示音。切到 `buddy` 时另播报一句缓存的英文模板，使用现有 `sm voice build` 命令更新固定语音缓存。
+单击按 `POST /voice/conversation/start` 的就绪条件启动对话，或结束正在进行的对话。监听时 OLED 显示 `listening`。对话不可用时显示原因。双击切换模式，OLED 同帧显示模式文字和图标 2 秒并播放提示音。切到陪伴时还可播放缓存的英文确认句，用 `sm voice build` 构建固定语音缓存。
 
 ### 拍打结果 SSE
 
@@ -130,17 +112,17 @@
 | `effect` | `conversation_start`、`conversation_stop`、`mode_switch` 或 `ignored` |
 | `conversation_id` | 单击成功启停对话时提供，与相应 `voice_conversation` 事件中的 ID 一致 |
 | `target_mode` | 双击切换成功时提供，值为 `focus` 或 `buddy` |
-| `reason` | 仅 `ignored` 时提供。可返回现有对话拒绝码，如 `voice_input_unavailable`、`voice_busy`，以及处理被取消时的 `interrupted` 或异常时的 `conversation_error` |
+| `reason` | 仅 `ignored` 时提供。可返回对话拒绝码，如 `voice_input_unavailable`、`voice_busy`，以及处理被取消时的 `interrupted` 或异常时的 `conversation_error` |
 
 ## 决策和反馈
 
-`GET /decisions`、`GET /decisions/{decision_id}`、SSE `decision` 事件和会话详情使用同一版决策字段。每条记录带 `backend`、`model_version`、`probabilities` 和 `hard_rule`。`interaction_mode` 保存作出决策时的模式，旧记录返回 `null`。后端为 `rules` 时，`model_version` 和 `probabilities` 为 `null`。硬规则阻止推理时保留后端和模型版本，`probabilities` 为 `null`，例如 `hard_rule: "person_stale"`。每条记录的 `actions` 列出同一决策的动作及结果，空时返回数组 `[]`。
+`GET /decisions`、`GET /decisions/{decision_id}`、SSE `decision` 事件和会话详情使用同一版决策字段。每条记录带 `backend`、`model_version`、`probabilities` 和 `hard_rule`。`interaction_mode` 为作出决策时的模式，类型为 `focus`、`buddy` 或 `null`。后端为 `rules` 时，`model_version` 和 `probabilities` 为 `null`。硬规则阻止推理时保留后端和模型版本，`probabilities` 为 `null`，例如 `hard_rule: "person_stale"`。每条记录的 `actions` 列出同一决策的动作及结果，空时返回数组 `[]`。
 
-普通提醒首个有效输出的成功回执确认送达，设置 `emitted` 和 `emitted_ms`。可感知的屏幕内容、手势和有声提示均可确认本次提醒。等待、失败和全抑制均不消耗用户额度。主板出错且整组未能送达时进入独立的 15 秒重试间隔。用户回应通过原 `decision_id` 保存为 `feedback` 和 `feedback_ts_ms`。接受开窗后，原会话的恢复测量写入 `ventilation_recovered_ms` 和 `ventilation_recovered_ppm`，回访送达另写 `ventilation_notified_ms`。这三项在相应事件尚未发生时返回 `null`。
+普通提醒首个有效输出的成功回执确认送达，设置 `emitted` 和 `emitted_ms`。可感知的屏幕内容、手势和有声提示均可确认本次提醒。等待、失败和全抑制均不占用本段建议配额。主板出错且整组未能送达时进入独立的 15 秒重试间隔。用户回应通过原 `decision_id` 保存为 `feedback` 和 `feedback_ts_ms`。接受开窗后，原会话的恢复测量写入 `ventilation_recovered_ms` 和 `ventilation_recovered_ppm`，回访送达另写 `ventilation_notified_ms`。这三项在相应事件尚未发生时返回 `null`。
 
 决策记录的 `planned_outputs`、`delivered_outputs` 和 `suppressed_outputs` 汇总该决策关联的动作组。通道列表去重，省略项按 `{kind, reason}` 去重。同一通道可在一组下发、在另一组省略。`actions` 中的每条记录返回它所属组的三项字段。历史记录及未进入动作流程的决策返回空数组。
 
-`base_probabilities` 和 `personalized_probabilities` 是同一输入的两个五动作概率对象。旧的 `probabilities` 字段与个人化后的概率一致。实际动作仍经过硬规则和运行状态限制。推理被硬规则跳过或使用规则后端时，两个概率对象均为 `null`。对未使用适配器的底座推理，两组概率相同。`personalization` 在适配器参与推理时提供 `kind`、活跃情境 `features` 和模型选中动作的 `margin_changes`。线性版本列出每个活跃分箱的分数修正，树版本用 `residual_tree` 给出总修正。
+`base_probabilities` 和 `personalized_probabilities` 是同一输入的两个五动作概率对象。`probabilities` 与 `personalized_probabilities` 相同。实际动作仍经过硬规则和运行状态限制。推理被硬规则跳过或使用规则后端时，两个概率对象均为 `null`。对未使用适配器的底座推理，两组概率相同。`personalization` 在适配器参与推理时提供 `kind`、活跃情境 `features` 和模型选中动作的 `margin_changes`。线性版本列出每个活跃分箱的分数修正，树版本用 `residual_tree` 给出总修正。
 
 `contributions` 用五个模型动作作为键。每个动作的 `delta_pp` 为数值，等于个人化后概率减底座概率再乘 100，单位为百分点。`corrections` 列出该动作全部非零的 logit 修正，每项包含 `context`、`action` 和 `delta_logit`。线性适配器逐项使用生效分箱的系数，`bias` 代表动作偏置。残差树使用 TreeSHAP，分箱项反映该输入的分箱取值，`tree_bias` 代表树的期望残差。每个动作的这些修正之和等于该动作的个人化 logit 变化（浮点精度内）。示例为一个动作的节选。
 
@@ -157,7 +139,7 @@
 }
 ```
 
-底座推理的五个 `delta_pp` 均为 0，每个 `corrections` 均为空。未执行模型推理时 `contributions` 为 `null`。旧个人版本的决策详情可用原模型和特征补算，缺少补算条件的旧记录返回 `null`。
+底座推理的五个 `delta_pp` 均为 0，每个 `corrections` 均为空。未执行模型推理时 `contributions` 为 `null`。缺少重算条件时也返回 `null`。
 
 ### 规则和概率
 
@@ -190,17 +172,17 @@
 | `POST /decision-model/rollback` | 请求体为 `{"version":"mvp+p2"}`，响应为 `{"current_version":"mvp+p2","ordinal":2}`。选择立即用于之后的决策，下一次有效会话整理照常比较候选。 |
 | `GET /decisions/{decision_id}/compare?left=mvp&right=mvp%2Bp4` | 返回 `decision_id` 和两个并列对象 `left`、`right`。每侧包含 `version`、`action`、`variant`、`rule` 和上述两组概率。使用同一历史快照和当时的硬规则，不发出提醒。 |
 
-版本卡片提供 `version`、`ordinal`、`parent_version`、`kind`（`base`、`linear` 或 `tree`）、`created_ms`、`new_labels`、`before`、`after` 和 `changes`。底座的 `ordinal` 为 0，新版本的整数序号单调递增，回滚后已有版本序号保持原值。每条变化含 `context`、`action`、`delta_pp`、`en`、`zh`，按同一情境下新旧动作概率加权均值的绝对差排序，最多三条。`context` 和 `action` 标识情境及动作，`delta_pp` 为百分点。附带的 `zh` 和 `en` 文案用 Unicode 减号 `−`，例如 `CO₂ rising: ventilate −12.0 percentage points.`。`channel_acceptance` 含各输出通道的 `accepted`、`answered` 和 `acceptance_rate`。
+版本卡片提供 `version`、`ordinal`、`parent_version`、`kind`（`base`、`linear` 或 `tree`）、`created_ms`、`new_labels`、`before`、`after` 和 `changes`。底座的 `ordinal` 为 0，新版本的整数序号单调递增，回滚后已有版本序号保持原值。每条变化含 `context`、`action`、`delta_pp`、`en`、`zh`，按同一情境下候选与当前版本动作概率加权均值的绝对差排序，最多三条。`context` 和 `action` 标识情境及动作，`delta_pp` 为百分点。附带的 `zh` 和 `en` 文案用 Unicode 减号 `−`，例如 `CO₂ rising: ventilate −12.0 percentage points.`。`channel_acceptance` 含各输出通道的 `accepted`、`answered` 和 `acceptance_rate`。
 
 SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal":2,"reason":"update"}`。新适配器通过闸门并启用时，`reason` 为 `update`。成功的面板/API 回滚为 `rollback`，CLI 回滚为 `cli`。CLI 使用相同的回滚端点并在请求体中传 `"source":"cli"`，普通回滚省略 `source` 或传 `"source":"panel"`。
 
 回放数字包括加权 `log_loss`、整数 `false_interruptions`、`agreements`、`labels` 和 `silent_labels`。`last_update.candidates` 以 `linear`、`tree` 为键，每项给出 `metrics` 及未过闸原因 `reasons`。原因取值为 `loss_increased`、`false_interruptions_increased`、`fit_failed`。没有候选过闸时，`previous_version` 和 `current_version` 相同。
 
-未知的决策或模型版本返回 HTTP 404，底座不可用或旧记录缺少重算所需条件时返回 HTTP 409。CLI 回滚使用 `sm model rollback mvp+p2 --port <服务端口>`，与面板调用同一个接口。
+未知的决策或模型版本返回 HTTP 404，底座不可用或缺少重算条件时返回 HTTP 409。CLI 回滚使用 `sm model rollback mvp+p2 --port <服务端口>`，与面板调用同一个接口。
 
 ### 反馈状态
 
-已回应时 `feedback_answered` 为 `true`，`feedback` 沿用已有的答案字符串，`feedback_ts_ms` 为回复时间。未回应时这三项分别为 `false`、`null`、`null`。提交 `accept` 后，`GET /decisions` 返回如下节选，SSE 以新序号发布同一 `decision_id` 的更新。
+已回应时 `feedback_answered` 为 `true`，`feedback` 保存回应值，如 `accept` 或 `wait`，`feedback_ts_ms` 为回复时间。未回应时这三项分别为 `false`、`null`、`null`。提交 `accept` 后，`GET /decisions` 返回如下节选，SSE 以新序号发布同一 `decision_id` 的更新。
 
 ```json
 {
@@ -224,11 +206,11 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 ## 会话小结与画像提议
 
-`GET /records`、`GET /records/{session_id}` 和 `POST /records/{session_id}/recompute` 返回的 `SessionRecord.summary` 包含中文 `summary` 和 `summary_en`（字符串或 `null`）。SSE 的 `session_record` 事件在 `data.summary` 中返回相同字段。非空的 `summary_en` 为英文小结。旧记录及跳过整理的记录中，`summary_en` 为 `null`。已保存的旧小结保持原文，重算时复用。历史 SSE 事件可能缺少 `summary_en`，按 `null` 处理。
+`GET /records`、`GET /records/{session_id}` 和 `POST /records/{session_id}/recompute` 返回的 `SessionRecord.summary` 包含中文 `summary` 和 `summary_en`（字符串或 `null`）。SSE 的 `session_record` 事件在 `data.summary` 中返回相同字段。没有英文小结时，`summary_en` 为 `null`。重算复用已保存的小结。
 
-模型在同一次结构化调用中生成中英文小结和画像提议。两种语言均陈述同一段记录中的事实。中文模型小结最多 120 字，模型和模板生成的英文小结最多 30 个词。模型返回的英文超限时保留上限内开头的完整句子。如果首句已超限，沿用模型的中文小结与画像提议，英文小结使用模板。模型失败或小结校验失败时，使用从同一组统计数据生成的双语模板。
+模型在同一次结构化调用中生成中英文小结和画像提议。两种语言均陈述同一段记录中的事实。中文模型小结最多 120 字，模型和模板生成的英文小结最多 30 个词。模型返回的英文超限时保留上限内开头的完整句子。如果首句已超限，采用模型的中文小结与画像提议，英文小结使用模板。模型失败或小结校验失败时，使用从同一组统计数据生成的双语模板。
 
-`SessionRecord.profile_proposals` 以及 `POST /profile/proposals`、`PATCH /profile/{entry_id}`、`DELETE /profile/{entry_id}` 的响应都使用 `ProposalResult`。`status` 仍为 `accepted` 或 `rejected`。接受的提议使用以下 `action` 值，面板直接使用该字段显示结果。
+`SessionRecord.profile_proposals` 以及 `POST /profile/proposals`、`PATCH /profile/{entry_id}`、`DELETE /profile/{entry_id}` 的响应都使用 `ProposalResult`。`status` 为 `accepted` 或 `rejected`。接受的提议使用以下 `action` 值，面板直接使用该字段显示结果。
 
 | `action` | 含义 |
 | --- | --- |
@@ -237,28 +219,28 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 | `unchanged` | 提议通过校验，条目的上述字段和更新时间均保持原值。 |
 | `retired` | 将现有条目设为淘汰状态。 |
 
-拒绝的提议保留 `reason`，`action` 为 `null`。旧提议的 `action` 同样为 `null`，面板可显示原有的 `status`。请求中的提议动作仍使用 `add`、`update`、`retire`。
+拒绝的提议保留 `reason`，`action` 为 `null`。`status` 提供校验结果。请求中的提议动作使用 `add`、`update`、`retire`。
 
 ## 画像版本
 
-`GET /profile` 和 `GET /profile/versions/{version}` 返回的画像条目包含中文 `text` 和英文 `text_en`（字符串或 `null`）。英文面板优先显示非空的 `text_en`，否则使用 `text`。旧条目和冻结版本缺少英文时返回 `null`，存储内容保持原样。
+`GET /profile` 和 `GET /profile/versions/{version}` 返回的画像条目包含中文 `text` 和英文 `text_en`（字符串或 `null`）。英文面板优先显示非空的 `text_en`，否则使用 `text`。缺少英文译文时，`text_en` 为 `null`。
 
-`POST /profile/proposals` 的新增或修改提议可传入 `text_en`。模型生成的英文画像正文最多 90 个字符，含空格和标点。超限时从开头保留能放下的完整句子，首句超限时按未提供译文处理。修改时若省略 `text_en` 或传入 `null`，中文原文相同则沿用已有译文，中文原文变化则将 `text_en` 设为 `null`。`PATCH /profile/{entry_id}` 的中文编辑沿用这条规则。淘汰条目时保留原有中英文正文。
+`POST /profile/proposals` 的新增或修改提议可传入 `text_en`。模型生成的英文画像正文最多 90 个字符，含空格和标点。超限时从开头保留能放下的完整句子，首句超限时按未提供译文处理。修改时若省略 `text_en` 或传入 `null`，中文原文相同则使用已保存的译文，中文原文变化则将 `text_en` 设为 `null`。`PATCH /profile/{entry_id}` 按相同规则更新译文。淘汰条目时保留原有中英文正文。
 
 `GET /profile/versions` 返回当前版本在首位、其余冻结版本按时间倒序排列的数组。改动后，`GET /health` 的 `profile_version` 指向可通过 `GET /profile/versions/{version}` 读取的未冻结内容。进行中的会话继续用 `GET /state` 的 `profile_version` 和决策快照里的原冻结版本。冻结版的默认 `history_context_fields` 为 `["at_goal"]`。
 
 ```json
 [
-  {"version": "98d6a894…", "session_id": null, "cutoff_ms": 1796163708219, "frozen": false},
-  {"version": "598c145f…", "session_id": "7901a764…", "cutoff_ms": 1796163706115, "frozen": true}
+  {"version": "…", "session_id": null, "cutoff_ms": 1796163708219, "frozen": false},
+  {"version": "…", "session_id": "…", "cutoff_ms": 1796163706115, "frozen": true}
 ]
 ```
 
 ## 探针和心跳
 
-`GET /probes/options` 保留面板的三个选项数组名，另提供 `questions` 和 `option_labels`。文案及选项来自 `probe_options.py`，原 `/openapi.json` 的 `ProbeInput` 枚举仍可读。
+`GET /probes/options` 提供 `activity`、`energy`、`suitability` 三组选项及 `questions` 和 `option_labels`。请求字段的枚举可见 `/openapi.json` 的 `ProbeInput`。
 
-日常配置启用 `energy_check_timing = "first_pause"` 后，live 会话进入首次有效自然停顿时打开一次精力自评。状态中的 `energy_probe_id` 用于在已有探针面板仅显示精力问题，回填沿用 `POST /probes/{probe_id}/answer`。SSE `energy_check` 记录原会话、探针、模式、有效期和答复状态。30 秒内可从面板提交 `good` 或 `low`，buddy 有已确认的语音提问时也可口答。已过期、已回答或属于其他会话的探针返回 409。
+日常配置启用 `energy_check_timing = "first_pause"` 后，live 会话进入首次有效自然停顿时打开一次精力自评。状态中的 `energy_probe_id` 对应面板中的精力问题，提交答案使用 `POST /probes/{probe_id}/answer`。SSE `energy_check` 记录原会话、探针、模式、有效期和答复状态。30 秒内可从面板提交 `good` 或 `low`。陪伴下的语音提问成功播放后也可口答。已过期、已回答或属于其他会话的探针返回 409。
 
 ```json
 {
@@ -287,7 +269,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 `GET /events/stream` 和对话 SSE 默认在空闲 15 秒时发送注释帧，可用 `stream_heartbeat_seconds` 调整。心跳帧为 `: heartbeat\n\n`。
 
-`/health`、设置变更回执（交互模式、声线、变声）和所有 SSE 数据帧都带 `epoch` 和 `seq`。服务每次启动或打开数据库时生成新的 `epoch`。同一世代内，事件按严格递增的 `seq` 发布，重放时沿用原序号。`/health.seq` 与 `latest_event_seq` 相同，`now_ms` 是服务时钟。响应头 `X-StudyMate-Epoch` 在流尚无数据帧时也提供当前世代。
+`/health`、设置变更回执（交互模式、声线、变声）和所有 SSE 数据帧都带 `epoch` 和 `seq`。服务每次启动或打开数据库时生成新的 `epoch`。同一世代内，事件按严格递增的 `seq` 发布，重放使用事件原序号。`/health.seq` 与 `latest_event_seq` 相同，`now_ms` 是服务时钟。响应头 `X-StudyMate-Epoch` 在流尚无数据帧时也提供当前世代。
 
 `GET /events/stream?after=latest` 从请求时的最新序号之后推送。恢复连接时，可将快照的 `/health.seq` 和 `/health.epoch` 作为 `after` 和 `epoch`。携带 `Last-Event-ID` 时从该序号之后补发，数值 `after` 和该头同时存在时使用较大的序号。全局和指定聊天轮次的 SSE 均拒绝过期的 `epoch` 参数，返回 HTTP 409，`detail` 为 `{code:"epoch_mismatch", epoch, seq}`。
 
@@ -310,9 +292,9 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 根路径挂载 `web/dist`，API 路由优先。缺少该目录时 API 仍可用，`GET /` 返回 404。
 
-开启感知预览时，同一端口的 `GET /preview/status` 返回 JSON，例如 `{"running":true,"last_frame_ms":1800000000000,"clients":0}`。帧时间为 Unix 毫秒，首帧之前为 `null`。`clients` 只统计连接到 MJPEG 流的客户端。感知每处理一帧就更新时间，无观看者时依然跳过绘制（无窗口模式）及 JPEG 编码。
+开启感知预览时，同一端口的 `GET /preview/status` 返回 JSON，例如 `{"running":true,"last_frame_ms":1800000000000,"clients":0}`。帧时间为 Unix 毫秒，首帧之前为 `null`。`clients` 只统计连接到 MJPEG 流的客户端。感知每处理一帧就更新时间，无观看者时跳过 JPEG 编码，无窗口模式也跳过绘制。
 
-感知的本机 HTTP 接口忽略查询串，例如 `GET /preview.mjpg?dashboard_retry=3` 仍连接 MJPEG 流。`GET /preview/status`、`GET /control/sources` 和控制 POST 同样只按路径匹配。回环 Host 及现有同源校验继续适用。
+感知的本机 HTTP 接口忽略查询串，例如 `GET /preview.mjpg?dashboard_retry=3` 仍连接 MJPEG 流。`GET /preview/status`、`GET /control/sources` 和控制 POST 同样只按路径匹配。接口校验回环 Host 和请求来源。
 
 面板使用同源的 `GET /dashboard/preview-status`。Agent 根据 `video_preview_url` 查询同主机同端口的 `/preview/status`，只连接回环地址，`localhost` 使用 `127.0.0.1`。请求超时与结果缓存均为 1 秒，缓存期间仍按当前时间计算 `age_ms`。当帧龄严格超过 `video_preview_stall_seconds`（默认 `3`）时，`stalled` 为 `true`。首帧之前帧时间与帧龄均为 `null`，`stalled` 为 `false`。已配置但不可达、预览已停或响应无效时返回 200，`configured` 为 `true` 且 `reachable` 为 `false`。
 
@@ -334,21 +316,21 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 {"configured": true, "reachable": true, "last_frame_ms": 1800000000000, "age_ms": 4500, "stalled": true}
 ```
 
-## 设备页三轴加速度
+## 三轴加速度
 
-`GET /dashboard/accelerometer` 读取主板的 `/motion`。有效响应示例为 `{"status":"valid","axes_g":[-0.33,-0.43,-0.91],"device_ms":123000,"ts_ms":1800000000000,"data_origin":"real"}`。三个轴值按模块 X、Y、Z 排列，单位是 g，包含重力。
+面板在「传感器汇总」显示三轴加速度。`GET /dashboard/accelerometer` 读取主板的 `/motion`。有效响应示例为 `{"status":"valid","axes_g":[-0.33,-0.43,-0.91],"device_ms":123000,"ts_ms":1800000000000,"data_origin":"real"}`。三个轴值按模块 X、Y、Z 排列，单位是 g，包含重力。
 
-`device_ms` 是主板读取样本时自本次启动起经过的毫秒数。主板还在 `/motion` 返回 `age_ms`，表示样本在生成响应时已经过了多少毫秒。`ts_ms` 等于服务收到板端响应时的 Unix 毫秒减去 `age_ms`，包含一次从板端到服务的传输延时。该值仅用于显示采样时间，多设备精确对时超出其适用范围。`warming_up` 或 `unavailable` 时，`axes_g`、`device_ms` 和 `ts_ms` 均为 `null`。旧固件的有效轴值仍可使用，缺少的两个时间戳均为 `null`。真实设备的 `data_origin` 为 `real`。
+`device_ms` 是主板读取样本时自本次启动起经过的毫秒数。主板还在 `/motion` 返回 `age_ms`，表示样本在生成响应时已经过了多少毫秒。`ts_ms` 等于服务收到板端响应时的 Unix 毫秒减去 `age_ms`，包含一次从板端到服务的传输延时。`warming_up` 或 `unavailable` 时，`axes_g`、`device_ms` 和 `ts_ms` 均为 `null`。真实设备的 `data_origin` 为 `real`。
 
 前端在主板在线且加速度计区块位于视口内时约每秒轮询一次，并在浏览器计算合加速度。任一条件失效时停止轮询。实时读数不写入会话记录。
 
-主板的 `GET /taps?after=0` 使用 `X-StudyMate-Token`，无效令牌返回 401。服务每 200 毫秒请求一次。`after` 为上次接收的序号，可附带已知的 `boot_id`。板端返回 `{"boot_id":"0123456789abcdef","board_ms":4300,"events":[{"seq":1,"board_ms":4200,"kind":"double"}]}`。两个 `board_ms` 都是开机后的毫秒数，分别对应应答和事件入队时刻。`kind` 为 `single` 或 `double`。每次开机序号从 1 起，板端保留最近 16 个事件。传入旧 `boot_id` 时返回本次开机的可用事件。读取队列可重复，服务按开机 ID 和序号去重。
+主板的 `GET /taps?after=0` 使用 `X-StudyMate-Token`，无效令牌返回 401。服务每 200 毫秒请求一次。`after` 为上次接收的序号，可附带已知的 `boot_id`。板端返回 `{"boot_id":"…","board_ms":4300,"events":[{"seq":1,"board_ms":4200,"kind":"double"}]}`。两个 `board_ms` 都是开机后的毫秒数，分别对应应答和事件入队时刻。`kind` 为 `single` 或 `double`。每次开机序号从 1 起，板端保留最近 16 个事件。传入与本次开机不同的 `boot_id` 时返回本次开机的可用事件。读取队列可重复，服务按开机 ID 和序号去重。
 
-## 设备页 XIAO 预览
+## XIAO 视频预览
 
-摄像头板画面默认关闭。开启时页面带 `X-StudyMate-Preview: 1` 请求 `GET /dashboard/camera-preview`。成功接入转发器后收到 HTTP 200 和 `multipart/x-mixed-replace; boundary=frame`，每帧带 `Content-Length`。摄像头板未配置时返回 HTTP 503 和 `{"detail":"camera_unconfigured"}`。浏览器按收到的 JPEG 原始尺寸绘制。固件当前采集 `320 × 240`、最高 `10 FPS`，视频流无声。
+「视频和感知」中的 XIAO 画面默认关闭。开启时页面带 `X-StudyMate-Preview: 1` 请求 `GET /dashboard/camera-preview`。成功接入转发器后收到 HTTP 200 和 `multipart/x-mixed-replace; boundary=frame`，每帧带 `Content-Length`。摄像头板未配置时返回 HTTP 503 和 `{"detail":"camera_unconfigured"}`。浏览器按收到的 JPEG 原始尺寸绘制。固件当前采集 `320 × 240`、最高 `10 FPS`，视频流无声。
 
-面板和选择了摄像头板来源的托管感知共享服务到 XIAO `/stream` 的唯一连接。服务在内存中转发同一份 JPEG，慢客户端可跳过中间帧。最后一个下游离开满 10 秒后，服务断开上游。10 秒内有新下游加入时可沿用现有连接。帧不写入磁盘。
+面板和选择了摄像头板来源的托管感知共享服务到 XIAO `/stream` 的唯一连接。服务在内存中转发同一份 JPEG，慢客户端可跳过中间帧。最后一个下游离开满 10 秒后，服务断开上游。10 秒内有新下游加入时复用该连接。帧不写入磁盘。
 
 板端单次视频连接最长 300 秒。上游连接失败时，只要还有下游，服务就按 1、2、5、10 秒退避并持续重连，服务在再次收到完整帧后重置退避。固件报告 `cooling` 时按 `Retry-After` 重试，报告 `thermal_hold` 时每 10 秒探测一次，降到固件恢复温度后自动恢复。等待期间保留面板的下游响应，恢复后继续接收帧。
 
@@ -376,7 +358,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 | `streaming` | 已收到完整帧。 |
 | `cooling` | 固件报告冷却中，`remaining_seconds` 为剩余秒数。 |
 | `thermal_hold` | 固件报告过热保持。`remaining_seconds` 为固定冷却时间的剩余秒数，归零后仍需等待芯片降温。 |
-| `camera_unavailable` | `retrying=true` 表示服务继续重连。只有 `retrying=false` 才视为终止。`reason` 给出原因，例如 `no_subscribers`、`camera_unauthorized`、`camera_unconfigured` 或 `camera_stalled`。兼容字段 `error` 与 `reason` 相同。 |
+| `camera_unavailable` | `retrying=true` 表示服务继续重连。只有 `retrying=false` 才视为终止。`reason` 给出原因，例如 `no_subscribers`、`camera_unauthorized`、`camera_unconfigured` 或 `camera_stalled`。`error` 与 `reason` 相同。 |
 
 `reason=no_subscribers` 只表示当前没有下游在看。服务主动断开上游后也可以返回该原因，属于正常的订阅状态。
 
@@ -400,8 +382,8 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
   "switching_to": "clip",
   "sources": [
     {"id": "camera:0", "kind": "camera", "value": 0, "label": "摄像头 0"},
-    {"id": "clip", "kind": "file", "value": "/tmp/demo.avi", "label": "演示回放"},
-    {"id": "stream", "kind": "http", "value": "stream.example/live", "label": "演示网络流"}
+    {"id": "clip", "kind": "file", "value": "…/session.mp4", "label": "回放"},
+    {"id": "stream", "kind": "http", "value": "stream.example/live", "label": "网络流"}
   ],
   "error": null
 }
@@ -435,15 +417,15 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 {"reachable": false, "current_id": null, "sources": [], "switching": false, "switching_to": null, "error": "perception_unavailable"}
 ```
 
-未填控制端口时返回 `perception_unconfigured`。不可达时，切换响应也会给出相同的 `error` 和 `reachable: false`，并将 `ok` 置为 `false`。这些状态和已处理的切换错误均用 HTTP 200 返回，请检查 `reachable`、`ok` 和 `error`。无效请求体返回 HTTP 422。其他切换错误包括 `unknown_source`、`source_busy` 和 `source_restore_failed`（旧源也未能重新打开）。
+未填控制端口时返回 `perception_unconfigured`。不可达时，切换响应也会给出相同的 `error` 和 `reachable: false`，并将 `ok` 置为 `false`。这些状态和已处理的切换错误均用 HTTP 200 返回，请检查 `reachable`、`ok` 和 `error`。无效请求体返回 HTTP 422。其他切换错误包括 `unknown_source`、`source_busy` 和 `source_restore_failed`（原来源也未能重新打开）。
 
-`GET /state` 的 `state.perception` 原样返回 `source_id`、`source_kind`、`calibration_source_mismatch`，文件源另有 `replay: true`。没有来源信息的旧校准返回 `calibration_source_mismatch: null`。摄像头和 HTTP(S) 连续读帧失败满 1 秒时发布 `online: false, reason: "source_unavailable"`，并按 1、2、5 秒的间隔重开，5 秒封顶。这 1 秒内沿用上一份快照，恢复后继续正常发布。配置为片尾停止的回放发布 `online: false, reason: "source_eof"`。
+`GET /state` 的 `state.perception` 原样返回 `source_id`、`source_kind`、`calibration_source_mismatch`，文件源另有 `replay: true`。没有可比对的来源信息时，`calibration_source_mismatch` 为 `null`。摄像头和 HTTP(S) 连续读帧失败满 1 秒时发布 `online: false, reason: "source_unavailable"`，并按 1、2、5 秒的间隔重开，5 秒封顶。这 1 秒内使用上一份快照，恢复后继续正常发布。配置为片尾停止的回放发布 `online: false, reason: "source_eof"`。
 
-决策及其 SSE 事件、会话记录与小结使用 `contains_replay_data` 标识回放数据，可与 `contains_simulated_data` 同时为真。画像提议引用回放事件、相关会话或相关对话时会被拒绝，返回 `replay_evidence`。
+决策及其 SSE 事件、会话记录与小结使用 `contains_replay_data` 标识回放数据。画像提议引用回放事件、相关会话或相关对话时会被拒绝，返回 `replay_evidence`。
 
 ## 服务托管本机感知
 
-服务配置用 `perception_managed = true` 启用。默认来源是 `perception_source = "camera:0"`，也支持现有的文件和 HTTP(S) 来源写法。选择 `device-camera` 或显式配置与 `camera_url` 对应的 `/stream` 地址时，子进程通过服务的回环地址和 `/internal/camera-preview.mjpg` 取流。默认 `perception_port = 8765`，处理后画面的预览和控制都只使用回环地址。托管模式自动设置 `personal_source = "file"`、`perception_file = "data/local/perception-managed.json"`、`video_preview_url` 与 `perception_control_port`。显式冲突的配置会报错。使用 `--no-perception` 时，托管和个人信号均关闭，环境来源继续按配置工作。
+服务配置用 `perception_managed = true` 启用。默认来源是 `perception_source = "camera:0"`，也支持文件和 HTTP(S) 来源。选择 `device-camera` 或显式配置与 `camera_url` 对应的 `/stream` 地址时，子进程通过服务的回环地址和 `/internal/camera-preview.mjpg` 取流。默认 `perception_port = 8765`，处理后画面的预览和控制都只使用回环地址。托管模式自动设置 `personal_source = "file"`、`perception_file = "data/local/perception-managed.json"`、`video_preview_url` 与 `perception_control_port`。显式冲突的配置会报错。使用 `--no-perception` 时，托管和个人信号均关闭，环境来源继续按配置工作。
 
 `GET /dashboard/perception-status` 返回以下结构。进程号仅用于内部管理。
 
@@ -456,7 +438,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
   "source_id": "camera:0",
   "started_ms": 1796163707507,
   "server_now_ms": 1796163708900,
-  "epoch": "a6512ebd5a0c422f8ea5af54803de411",
+  "epoch": "…",
   "enrolled": false,
   "enrollment": null,
   "last_enrollment": null,
@@ -479,9 +461,9 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 `calibration` 为 `ready`、`missing`、`source_mismatch` 或 `fallback`。尚无当前进程的校准信息时为 `null`。预览、来源切换、登记和身份确认在缺校准时仍可用。未启用粗粒度识别或来源为视频文件时，缺校准会返回 `calibration: "missing"`。已登记且有新鲜快照时，状态为 `running`，`reason` 为 `needs_calibration`，快照活动为 `unknown` 且 `decision_ready: false`。`source_mismatch` 通过 `hint` 提示切换来源或重新校准。
 
-实时来源缺校准且启用粗粒度识别时，返回 `calibration: "fallback"`。登记前为 `needs_enrollment`，登记后为 `running`，提示「未做个人校准，当前只按是否在座和键鼠活动判断，分不出看纸和暂停」。服务配置 `perception_uncalibrated_fallback` 默认 `true`，`perception_uncalibrated_idle_seconds` 默认 20 秒。确认本人且键鼠空闲短于阈值时为 `screen_study`，达到阈值时为 `pause`。确认过本人后，画面无人脸和人体、电脑检测为无近期输入的连续 5 秒可判为 `away`。识别结果的快照 `reason` 为 `uncalibrated_fallback`，不确定时仍为 `unknown`，并用 `target_not_verified`、`camera_quality_insufficient` 或 `computer_signal_invalid` 指明原因。
+实时来源缺校准且启用粗粒度识别时，返回 `calibration: "fallback"`。登记前为 `needs_enrollment`，登记后为 `running`。服务配置 `perception_uncalibrated_fallback` 默认 `true`，`perception_uncalibrated_idle_seconds` 默认 20 秒。确认本人且键鼠空闲短于阈值时为 `screen_study`，达到阈值时为 `pause`。确认过本人后，画面无人脸和人体、电脑检测为无近期输入的连续 5 秒可判为 `away`。识别结果的快照 `reason` 为 `uncalibrated_fallback`，不确定时仍为 `unknown`，并用 `target_not_verified`、`camera_quality_insufficient` 或 `computer_signal_invalid` 指明原因。
 
-粗粒度识别沿用既有平滑和状态映射。稳定的 `screen_study`、`pause`、`away` 分别映射为 `engaged`、`pause`、`away`。决策 `snapshot.calibration` 保留用于判断的感知快照校准状态。
+稳定的 `screen_study`、`pause`、`away` 分别映射为 `engaged`、`pause`、`away`。决策 `snapshot.calibration` 保留用于判断的感知快照校准状态。
 
 `/health` 顶层提供 `perception_status` 和 `perception_reason`。状态变化通过 `GET /events/stream` 的 `perception_status` 事件推送，状态字段放在 `data` 中，`epoch` 与 `seq` 在事件顶层。`server_now_ms` 由状态 GET 响应提供。
 
@@ -492,7 +474,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 面板调用服务的 `POST /dashboard/perception/enroll` 登记或重新登记。感知子进程的 `/control/enroll` 是服务经回环地址访问的内部接口。面板对登记、查询状态和清除操作均使用服务接口。
 
 ```json
-{"reachable":true,"ok":true,"error":null,"enrollment_id":"fdadeca462884e5387edce07bba91218"}
+{"reachable":true,"ok":true,"error":null,"enrollment_id":"…"}
 ```
 
 `ok: true` 表示已受理，同一时间只受理一个登记请求。`ok: false` 的 `error` 可以是 `perception_unavailable`、`perception_unconfigured`、`enroll_timeout` 或 `source_busy`。`source_busy` 响应的 `enrollment_id` 指向正在进行的登记。其他响应返回本次请求自己的唯一 `enrollment_id`。
@@ -503,9 +485,9 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 | `outcome` | 含义 |
 | --- | --- |
-| `saved` | 采集到合格样本并写入成功。新登记原子覆盖旧文件，事件额外包含 `enrolled_ms` 和 `sample_count`。 |
+| `saved` | 采集到合格样本并写入成功。新登记以原子写入替换登记文件，事件额外包含 `enrolled_ms` 和 `sample_count`。 |
 | `no_qualified_frames` | 10 秒总采样窗口结束时仍未取得足够的合格样本。已有登记继续有效，部分样本不入档。 |
-| `save_failed` | 采样完成后写入失败。首次登记时状态为 `needs_enrollment / enrollment_save_failed`，`enrolled` 为 `false`，`enrollment` 为 `null`。已有旧登记时状态为 `running / enrollment_save_failed`，`enrolled` 为 `true`，并保留旧登记的 `enrollment` 元数据。 |
+| `save_failed` | 采样完成后写入失败。首次登记时状态为 `needs_enrollment / enrollment_save_failed`，`enrolled` 为 `false`，`enrollment` 为 `null`。已有登记时状态为 `running / enrollment_save_failed`，`enrolled` 为 `true`，而 `enrollment` 返回当前登记的元数据。 |
 | `cancelled` | 采样期间清除登记、感知重启或控制连接中断，导致本次请求结束。 |
 
 `DELETE /dashboard/perception/enroll` 和 `sm perception clear` 清除文件及当前进程内的登记，重复调用成功。响应包含 `reachable`、`ok` 和 `error`，`ok: true` 表示已清除。在采样中清除会结束当前请求并产生 `cancelled`。感知快照刷新后状态更新为 `needs_enrollment / not_enrolled`。失败时 `ok: false`，`error` 可以是 `perception_unavailable`、`perception_unconfigured`、`clear_timeout` 或 `enrollment_clear_failed`。
@@ -573,7 +555,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 - `unconfigured` 表示未启用，配置提示在 `hint`。
 - `never_seen` 表示已配置且尚未成功响应。无论失败多少次都保持此状态。`attempts`、`consecutive_failures`、`last_error` 和 `last_error_ms` 继续更新，`offline_since_ms` 为 `null`，也不会产生离线区间。
 - `online` 表示已成功连通。主动轮询板的成功请求会清零 `consecutive_failures`，`offline_since_ms` 为 `null`。
-- `offline` 表示曾成功响应的板子连续 3 次请求失败，或本机已收到的感知信号中断且无本机模拟输入可用。主板的 `/status` 与 `/reading` 计入同一失败计数。`offline_since_ms` 为转入离线的 Unix 毫秒。
+- `offline` 表示曾成功响应的板子连续 3 次请求失败。使用实时感知时，感知中断或进程失败也可使本机状态进入离线。主板的 `/status` 与 `/reading` 计入同一失败计数。`offline_since_ms` 为转入离线的 Unix 毫秒。
 
 `last_error` 和 `last_error_ms` 保留最近错误及观察时间。常见错误是 `dns_resolution_failed`、`connection_failed`、`request_timeout`、`http_error`、`invalid_response` 或板端错误码。地址不可用时提示用 `sm devices find` 刷新。板端 `boot_id` 和 Agent 观察到的重启时间仍在服务侧用于去重和记录。帧尺寸和帧率通过信号摘要提供。
 
@@ -582,20 +564,19 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 | 信号 ID | 设备 | 单位或摘要 | 过期阈值 |
 | --- | --- | --- | --- |
 | `co2_ppm`、`temperature_c`、`humidity_pct` | `main` | `ppm`、`°C`、`%RH` | 服务环境有效期 |
-| `camera_frame` | `camera` | `{"width":160,"height":120,"fps":3.76}` | 25 秒 |
+| `camera_frame` | `camera` | `{"width":320,"height":240,"fps":9.8}` | 25 秒 |
 | `perception_snapshot` | `local` | `{"activity":"pause","state_duration_seconds":12.5}` | 服务个人信号有效期 |
 | `oled`、`servo`、`speaker` | `main` | `{"last_kind":"display","last_result":"ok","last_ts_ms":1796163719507}` | `null` |
-| `button` | `main` | 占位行 | `null` |
 
-`value` 是数值或 `null`。`summary` 按上表提供视频帧、感知或执行器摘要。未知的尺寸、帧率或活动持续时长为 `null`。采样时间 `ts_ms` 是 Unix 毫秒。设备不在线时，当前观测值和时间为 `null`，上次有效观测位于 `last_value`、`last_ts_ms`。观测类信号状态包括 `valid`、`idle`、`warming_up`、`crc_error`、`sensor_missing`、`stale`、`offline`、`never_seen` 和 `unconfigured`。按键使用 `placeholder: true` 与 `status: "not_connected"`。
+`value` 是数值或 `null`。`summary` 按上表提供视频帧、感知或执行器摘要。未知的尺寸、帧率或活动持续时长为 `null`。采样时间 `ts_ms` 是 Unix 毫秒。设备不在线时，当前观测值和时间为 `null`，上次有效观测位于 `last_value`、`last_ts_ms`。观测类信号状态包括 `valid`、`idle`、`warming_up`、`crc_error`、`sensor_missing`、`stale`、`offline`、`never_seen` 和 `unconfigured`。
 
 OLED、舵机和扬声器的 `placeholder` 为 `false`，`value` 和 `stale_after_s` 为 `null`。主板在线时状态为 `ready`、`busy`、`error` 或 `not_initialized`。主板不在线时状态为 `unavailable`，保留上次动作摘要。
 
 摄像头板的 `/status` 返回 `has_viewer`。有观看者时，或相邻两次轮询间 `frames_sent` 增加时，`camera_frame` 为 `valid`，`ts_ms` 为最近帧的时间，帧龄超过 25 秒变为 `stale`。无人观看时为 `idle`，`ts_ms` 取最近一次成功读到 `camera_ok: true` 的时间。摄像头板开机后由首个观看者触发采集，首次确认前 `camera_ok` 和空闲信号的 `ts_ms` 为 `null`。如果 `camera_ok` 为 `false`，则为 `sensor_missing`。空闲时 `last_ts_ms` 仍保留实际最近一帧的时间。
 
-Arduino 固件的设备行在 `camera` 对象中返回板上 `/status` 的麦克风及保护数据。字段为 `mic_ok`、`mic_has_listener`、`mic_sample_rate`、`audio_bytes_sent`、`audio_port`、`chip_temp_c`、`stream_seconds`、`last_stream_end` 和 `reset_reason`。其他设备以及未报告音频端口的旧版摄像头固件的 `camera` 为 `null`。 [Arduino 固件接口](../firmware/camera/README.md)
+Arduino 固件的设备行在 `camera` 对象中返回板上 `/status` 的麦克风及保护数据。字段为 `mic_ok`、`mic_has_listener`、`mic_sample_rate`、`audio_bytes_sent`、`audio_port`、`chip_temp_c`、`stream_seconds`、`last_stream_end` 和 `reset_reason`。其他设备的 `camera` 为 `null`。 [Arduino 固件接口](../firmware/camera/README.md)
 
-已接入信号的 `data_origin` 为 `real`、`simulated` 或 `replay`。`source` 仅在有对应的 `/health.sources` 项时返回该名称。模拟个人状态复用 `local/perception_snapshot`，文件回放感知标为 `replay`。模拟环境的三个读数沿用同名信号 ID，附在 `local`，从而保留 `main` 的真实连接状态。面板用 `device_id + signal_id` 唯一标识信号行。
+设备读数的 `data_origin` 为 `real`，文件回放感知的 `data_origin` 为 `replay`。`source` 在有对应的 `/health.sources` 项时返回该名称。面板按 `device_id` 和 `signal_id` 识别信号行。
 
 ### SSE 与历史
 
@@ -607,7 +588,7 @@ id: 39
 data: {"seq":39,"ts_ms":1796163719507,"kind":"device_status","turn_id":null,"data":{"device":{…},"signals":[…]}}
 ```
 
-`/health.devices` 返回设备 ID 到状态的映射。面板按设备维护序号。事件的 `seq` 大于设备当前序号才应用。GET 的 `as_of_seq` 不小于该设备当前序号才覆盖。旧版 `device_state` 行没有信号快照，升级后会从 SSE 跳过，历史离线区间和已分配的序号仍保留。
+`/health.devices` 返回设备 ID 到状态的映射。面板按设备维护序号。事件的 `seq` 大于设备当前序号才应用。GET 的 `as_of_seq` 不小于该设备当前序号才覆盖。
 
 `GET /events/environment` 的主板历史不返回落在离线区间内的点。离线区间在历史响应中留空。原始事件仍可从 `GET /events?type=EnvReading` 审计。
 
@@ -642,25 +623,25 @@ data: {"seq":39,"ts_ms":1796163719507,"kind":"device_status","turn_id":null,"dat
 }
 ```
 
-`target` 对应设备页的 `oled`、`servo`、`speaker`，`kind` 为 `display`、`gesture`、`sound` 或 `voice`。`detail` 是文本，屏幕的两行由换行符分隔。手动触发时 `trigger` 为 `manual`，`decision_id` 为 `null`。`duration_ms` 是从记录请求到记录回执的毫秒数。进行中 `result`、`error` 和 `duration_ms` 均为 `null`。结束时结果为 `ok`、`failed`、`timeout` 或 `skipped`。板端 `busy` 和 `expired` 归入 `failed`。未初始化的输出记为 `skipped / not_initialized`。板端状态不明时会阻止后续动作下发，记录 `board_state_unknown`。
+`target` 对应主板输出的 `oled`、`servo`、`speaker`，`kind` 为 `display`、`gesture`、`sound` 或 `voice`。`detail` 是文本，屏幕的两行由换行符分隔。手动触发时 `trigger` 为 `manual`，`decision_id` 为 `null`。`duration_ms` 是从记录请求到记录回执的毫秒数。进行中 `result`、`error` 和 `duration_ms` 均为 `null`。结束时结果为 `ok`、`failed`、`timeout` 或 `skipped`。板端 `busy` 和 `expired` 归入 `failed`。未初始化的输出记为 `skipped / not_initialized`。板端状态不明时会阻止后续动作下发，记录 `board_state_unknown`。
 
 `planned_outputs` 记录应用模式和语音开关前配置的通道，取值为 `display`、`gesture`、`sound`、`voice`。文字及表情共用 `display`。`delivered_outputs` 记录服务已发起板端 HTTP POST 的通道，执行结果仍由 `result` 和 `error` 表达。`suppressed_outputs` 记录下发前省略的 `{kind, reason}`，原因包括 `interaction_mode_focus`、`voice_disabled`、`voice_cache_missing`、`not_initialized`、`board_unconfigured`、`board_offline`、下发前的 `timeout` 和 `interrupted`。正在等待下发的通道暂时只出现在计划列表。
 
 每个 `action_id` 的首条 `action_result` SSE 记录请求，`result` 为 `null`。第二条报告服务当时获取的结果。超时或取消后，若确认板端终态，同一动作会发布更晚的结果。`data` 均为上述动作对象，外层 `seq` 与设备及决策事件共用。面板按 `action_id` 比较序号。仅应用更大的 SSE 序号，GET 的 `as_of_seq` 大于等于已有单条动作序号时才覆盖。
 
-SSE 中的三个输出字段是发布该事件时的动作组快照。动作列表和测试响应读取当前已保存的动作组状态。后续通道可能在较新的动作事件中才出现，面板可用 `group_id` 关联整组进度。升级前的历史记录返回空数组。
+SSE 中的三个输出字段是发布该事件时的动作组快照。动作列表和测试响应读取当前已保存的动作组状态。后续通道可能在较新的动作事件中才出现，面板可用 `group_id` 关联整组进度。
 
-整组结束后，如果所有通道均被省略，服务另存一条组级记录并发布 `action_group` SSE，事件 `data` 与动作列表的组级条目一致。该条目包含 `status: "suppressed"`、`group_id`、`published_ms`、`reason`、`decision_id`、`request_id` 和上述三项通道字段。`published_ms` 是记录发布时的 Unix 毫秒，与该事件的 `ts_ms` 相同。`reason` 按计划顺序合并不同的省略原因，用逗号和空格分隔。空配置的动作组记录 `no_planned_outputs`。曾发起板端请求的动作组由已有单通道记录表示。存在单通道回执时，组级条目与这些回执共同保留。面板可按 `status` 和 `group_id` 识别整组。预检拒绝的手动调用沿用原有 HTTP 错误。
+整组结束后，如果所有通道均被省略，服务另存一条组级记录并发布 `action_group` SSE，事件 `data` 与动作列表的组级条目一致。该条目包含 `status: "suppressed"`、`group_id`、`published_ms`、`reason`、`decision_id`、`request_id` 和上述三项通道字段。`published_ms` 是记录发布时的 Unix 毫秒，与该事件的 `ts_ms` 相同。`reason` 按计划顺序合并不同的省略原因，用逗号和空格分隔。空配置的动作组记录 `no_planned_outputs`。曾发起板端请求的动作组由已有单通道记录表示。存在单通道回执时，组级条目与这些回执共同保留。面板可按 `status` 和 `group_id` 识别整组。手动调用未通过预检时返回 HTTP 错误。
 
 `POST /dashboard/actions/test` 接受 `{"target":"oled"}`、`{"target":"servo"}`、`{"target":"speaker"}` 或 `{"target":"all"}`。默认使用短休息提示的内容。传 `{"action":"ventilate"}` 或同时给出 `"target":"all"` 可选择映射表的动作组。受理后返回 HTTP 200 和 `{group_id, actions, min_interval_ms, replayed}`。每条动作保留自己的 `result` 和 `error`，例如显示成功、舵机 `failed / busy`、提示音成功。
 
-单项手动动作可同时传入对应参数。`oled` 接受 `display`（`lines` 最多两行，每行最多 16 个可打印 ASCII 字符，`hold_s` 为 1–60 秒）；`servo` 接受 `gesture`（`name` 为 `raise_hand`，`hold_s` 为 0–10 秒）；`speaker` 接受 `sound`（`name` 为 `chime`，`volume` 为 0–1）。参数与目标不匹配或数值越界时返回 422。`GET /dashboard/config` 的 `manual_actions_configured` 仅表示服务是否持有动作口令。设备在线、输出就绪和板端回执分别由设备状态和动作记录展示。
+单项手动动作可同时传入对应参数。`oled` 接受 `display`（`lines` 最多两行，每行最多 16 个可打印 ASCII 字符，`hold_s` 为 1–60 秒）。`servo` 接受 `gesture`（`name` 为 `raise_hand`，`hold_s` 为 0–10 秒）。`speaker` 接受 `sound`（`name` 为 `chime`，`volume` 为 0–1）。参数与目标不匹配或数值越界时返回 422。`GET /dashboard/config` 的 `manual_actions_configured` 仅表示服务是否持有动作口令。设备在线、输出就绪和板端回执分别由设备状态和动作记录展示。
 
-屏幕表情用 `{"target":"oled","expression":"blink"}`，也支持 `happy`、`tired`、`listening`、`focus` 和 `buddy`。在手动测试接口中，表情与 `display` 文字参数互斥，时长固定为 3 秒。动作记录的 `kind` 为 `display`，`detail` 格式为 `expression:<值>`。服务发送到主板的 `display` 动作可以同时携带 `lines` 与 `expression`。
+屏幕表情用 `{"target":"oled","expression":"blink"}`。可选值见[主板 OLED 表情](../firmware/README.md#主板-oled-表情)。在手动测试接口中，表情与 `display` 文字参数互斥，时长固定为 3 秒。动作记录的 `kind` 为 `display`，`detail` 格式为 `expression:<值>`。服务发送到主板的 `display` 动作可以同时携带 `lines` 与 `expression`。
 
-手动测试可附上 `request_id`，例如 `{"target":"all","request_id":"panel-test_1"}`。它必须是 1–64 个 ASCII 字母、数字、下划线或连字符组成的字符串。服务将原值保存到这组产生的每条动作记录，并通过测试成功响应的 `actions`、`GET /dashboard/actions` 和请求及回执两条 `action_result` 返回。未传时、决策触发时及没有该字段的历史记录返回 `null`。
+手动测试可附上 `request_id`，例如 `{"target":"all","request_id":"panel-test_1"}`。它必须是 1–64 个 ASCII 字母、数字、下划线或连字符组成的字符串。服务将原值保存到这组产生的每条动作记录，并通过测试成功响应的 `actions`、`GET /dashboard/actions` 和请求及回执两条 `action_result` 返回。未传时或由决策触发时返回 `null`。
 
-`request_id` 是手动动作的幂等键。首次通过请求体校验、设备预检和限流时登记，并返回 `replayed: false`。已完成结果的缓存只在本进程内有效，以首次受理起计 60 秒。命中幂等键时返回 `replayed: true`，`group_id`、`actions` 和 `min_interval_ms` 沿用首次结果。同一组仍在执行时，重复请求等待该组完成。重复请求不下发动作、不产生新记录或 SSE，也不受 3 秒限流。首组完成且 60 秒窗口结束后，同一个键可受理为新动作。HTTP 422、409 和 429 拒绝的请求不会登记键或创建动作记录。服务重启后不保证去重。未带 `request_id` 的请求每次独立处理，并返回 `replayed: false`。
+`request_id` 是手动动作的幂等键。首次通过请求体校验、设备预检和限流时登记，并返回 `replayed: false`。已完成结果的缓存只在本进程内有效，以首次受理起计 60 秒。命中幂等键时返回 `replayed: true`，`group_id`、`actions` 和 `min_interval_ms` 与首次结果相同。同一组仍在执行时，重复请求等待该组完成。重复请求不下发动作、不产生新记录或 SSE，也不受 3 秒限流。首组完成且 60 秒窗口结束后，同一个键可受理为新动作。HTTP 422、409 和 429 拒绝的请求不会登记键或创建动作记录。服务重启后不保证去重。未带 `request_id` 的请求每次独立处理，并返回 `replayed: false`。
 
 整组的设备预检仅在主板未配置、离线或三个输出都未初始化时拒绝，返回 HTTP 409 及 `{"detail":{"code":"board_unconfigured"}}`、`board_offline` 或 `not_initialized` 对应的错误码。单独测试某个输出时，未初始化或忙碌的预检也可返回 409。手动触发最小间隔为 3000 毫秒，触发过密时在下发前返回 HTTP 429 与 `{"detail":{"code":"rate_limited","retry_after_ms":3000}}`，等待时长以实际响应为准。
 
@@ -684,15 +665,15 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 `POST /voice/voice` 接受列表项的 `{provider,voice}`，例如 `{"provider":"voicestudio","voice":"<本机声线标识>"}`。响应包含所选列表项、`epoch` 和 `seq`。变更写入数据库，重启后继续使用。`GET /health` 的 `voice.selection` 返回当前的 `provider` 和 `voice`。实际变更发送 `voice_changed`，SSE 外层的 `epoch` 和 `seq` 与回执一致，`data` 是所选列表项。重复选择返回当前游标。
 
-未安装或无法读取供应方返回 HTTP 409，`detail.code` 为 `voice_provider_unavailable`；声线不存在时为 `unknown_voice`；本机合成失败时为 `voice_unavailable`；云端声线不可选时为 `cloud_engine_disabled`。本机切换应用到后续合成。固定播报缓存按引擎与声线区分，缺失片段会在后台生成，当前提示仍可即时合成。
+未安装或无法读取供应方返回 HTTP 409，`detail.code` 为 `voice_provider_unavailable`。声线不存在时为 `unknown_voice`。本机合成失败时为 `voice_unavailable`。云端声线不可选时为 `cloud_engine_disabled`。本机切换应用到后续合成。固定播报缓存按引擎与声线区分，缺失片段会在后台生成，当前提示仍可即时合成。
 
 列表始终显示可选的 OpenAI Realtime 预设，`provider` 为 `openai`。只有 `voice_conversation_engine = "openai_realtime"` 且配置了密钥时才可选。云端选择会保留最近一次本机声线，供本地模板和播报使用。云端切换从下一个 Realtime 会话生效，进行中的会话保持最初绑定的声线。选回本机声线后，新的 Realtime 会话使用配置中的 `voice_realtime_voice`，切换声线不会切换引擎。配置改为本机引擎或移除密钥时，`voice.selection` 仍显示已保存的云端选择，列表会标为不可用，面板可以选择任意可用的本机声线。按住说话的云端声线继续读它自己的配置。
 
-`POST /voice/preview` 接受相同的 `{provider,voice}`。主板以当前 `voice_volume` 播固定短句 “Ready when you are.”；成功响应为 `{provider,voice,action_id,result:"ok"}`，对应的播报也可在动作历史查询。试听独立于选择，适用于关闭自动播报的服务。主板不可用返回 HTTP 409（例如 `board_offline`、`board_unconfigured` 或 `not_initialized`）。如语音链路正在被使用，返回 `voice_busy` 或 `conversation_active`。可选实时配置的试听也可能返回 `cloud_cap_reached`。
+`POST /voice/preview` 接受相同的 `{provider,voice}`。主板以当前 `voice_volume` 播固定短句 「Ready when you are.」。成功响应为 `{provider,voice,action_id,result:"ok"}`，对应的播报也可在动作历史查询。试听独立于选择，适用于关闭自动播报的服务。主板不可用返回 HTTP 409（例如 `board_offline`、`board_unconfigured` 或 `not_initialized`）。如语音链路正在被使用，返回 `voice_busy` 或 `conversation_active`。可选实时配置的试听也可能返回 `cloud_cap_reached`。
 
 ### 语音变声
 
-`GET /voice/effect` 返回 `{preset,epoch,seq}`。`POST /voice/effect` 接受 `{"preset":"off"|"light"|"medium"|"strong"}`，返回同形快照。初始使用配置值，之后使用数据库中的选择。实际变更发送 `voice_effect_changed`，`data` 为 `{preset}`。其 SSE 外层的 `epoch` 和 `seq` 与回执一致，重复设置沿用当前游标。缺少启用效果所需的依赖时返回 HTTP 409 和 `voice_effect_unavailable`。
+`GET /voice/effect` 返回 `{preset,epoch,seq}`。`POST /voice/effect` 接受 `{"preset":"off"|"light"|"medium"|"strong"}`，返回同形快照。初始使用配置值，之后使用数据库中的选择。实际变更发送 `voice_effect_changed`，`data` 为 `{preset}`。其 SSE 外层的 `epoch` 和 `seq` 与回执一致，重复设置返回当前游标。缺少启用效果所需的依赖时返回 HTTP 409 和 `voice_effect_unavailable`。
 
 逐句合成在启动该句时固定预设，已经合成或在播放的句子继续使用原预设。Realtime 直接生成的整段音频在发起该次响应时固定预设。提示音与自检参考音频保持原样。
 
@@ -715,7 +696,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 `microphone_permission` 可以是 `authorized`、`not_determined`、`denied`、`restricted` 或 `unavailable`。板载输入不使用 macOS 权限，返回 `unavailable`。`input_reason` 可以是 `null`、`disabled`、`baseline`、`loading`、`unsupported_platform`、`missing_voice_dependencies`、`silero_model_missing`、`silero_load_failed`、`parakeet_cache_missing`、`parakeet_load_failed`、`microphone_permission_denied`、`microphone_capture_failed`、`recognition_failed`、`board_mic_busy`、`board_mic_offline` 或 `board_mic_unauthorized`。板载输入错误结束当前收音，代码通过 `voice_turn.reason`、`voice_window.error` 或自检结果报告。没有自动切换到 Mac 输入。模型缺失时需准备本机 Silero 模型及 Parakeet 缓存。
 
-正式模式下自动提醒的动作组至少有一项成功时，组结束 300 ms 后打开收音窗口，OLED 第二行显示 `Listening...`。窗口最长 6 秒，检测到说话后按 Silero 的最短静音配置切段并结束。面板先提交该提醒的反馈时立即关闭窗口。面板手动动作测试和基线模式的提醒不打开窗口。识别出接受或暂缓时，使用现有反馈入口更新决策。未匹配时保留待回应状态。没有说话时直接结束。决策列表、详情和 `decision` 事件的 `feedback_source` 取 `null`（未回答）、`panel` 或 `voice`，旧的已回答记录默认 `panel`。
+正式模式下自动提醒的动作组至少有一项成功时，组结束 300 ms 后打开收音窗口，OLED 第二行显示 `Listening...`。窗口最长 6 秒，检测到说话后按 Silero 的最短静音配置切段并结束。面板先提交该提醒的反馈时立即关闭窗口。面板手动动作测试和基线模式的提醒不打开窗口。识别出接受或暂缓时，更新该建议的反馈。未匹配时保留待回应状态。没有说话时直接结束。决策列表、详情和 `decision` 事件的 `feedback_source` 取 `null`（未回答）、`panel` 或 `voice`。
 
 开窗前 300 毫秒内若检测到至少 250 毫秒连续语音，且语音在开窗后继续进行，服务暂按环境声处理。环境声持续到窗口结束且未出现至少 300 毫秒的停顿时，窗口结果为 `ambient`。停顿达到 300 毫秒后，随后的语音进入正常回答流程。环境声不送识别，也不写反馈或播报未听清。其余窗口只接受不超过 8 词、有效说话累计不超过 4 秒的回答。去掉标点后，`yes`、`yeah`、`yep`、`ok`、`okay`、`no` 仅在整句不超过 4 词时匹配为单独关键词。`not now`、`sounds good` 等其他匹配仍受全局词数和时长限制。识别未得到任何词时以 `silence` 结束，`word_count` 为 0，也不播报未听清。识别到词但超限、匹配不到或意图冲突时为 `unknown`。
 
@@ -732,11 +713,11 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 | `voice_max_speech_ms` | 4000 | VAD 标记为说话的帧累计时长上限 |
 | `voice_single_word_max_words` | 4 | 以上六个单词按独立关键词匹配时的整句词数上限 |
 
-语音反馈保存 `word_count` 和 `speech_ms`。决策列表、详情和 `decision` 事件中对应 `feedback_word_count`、`feedback_speech_ms`。面板反馈及没有这两项数据的旧记录均为 `null`。
+语音反馈保存 `word_count` 和 `speech_ms`。决策列表、详情和 `decision` 事件中对应 `feedback_word_count`、`feedback_speech_ms`。没有语音统计时两项均为 `null`。
 
-`voice_window` SSE 事件使用全局 `seq`，通过 `window_id` 将同一个窗口的事件关联起来。三种阶段的 `data` 示例：
+`voice_window` SSE 事件使用全局 `seq`，通过 `window_id` 将同一个窗口的事件关联起来。下面依次列出三种阶段的 `data`。
 
-```json
+```jsonl
 {"phase":"started","window_id":"w-1","decision_id":"…","started_ms":1800000001000}
 {"phase":"ended","window_id":"w-1","decision_id":"…","started_ms":1800000001000,"ended_ms":1800000002300,"speech_detected":true,"reason":"answered","word_count":2,"speech_ms":450}
 {"phase":"result","window_id":"w-1","decision_id":"…","started_ms":1800000001000,"ended_ms":1800000002300,"speech_detected":true,"intent":"accept","keywords":["okay","sure"],"recognition_ms":52,"word_count":2,"speech_ms":450,"transcript":"Okay, sure."}
@@ -754,9 +735,9 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 ### 自由语音对话
 
-`POST /voice/turn/start` 开始按住说话并返回 `{"voice_turn_id":"…"}`，再次调用会打断当前对话。待正在播放的主板片段收到完成回执后才打开麦克风。松开时向 `POST /voice/turn/stop` 发送相同的 `voice_turn_id`，也可省略请求体以停止当前按住说话。按住说话最多 20 秒。回复完成后可自动接话，每个窗口最长 6 秒，沿用环境判断和 700 毫秒静音检测。首轮和接话合计最多四轮。本机模式转写为空时结束当前轮。
+`POST /voice/turn/start` 开始按住说话并返回 `{"voice_turn_id":"…"}`，再次调用会打断当前对话。待正在播放的主板片段收到完成回执后才打开麦克风。松开时向 `POST /voice/turn/stop` 发送相同的 `voice_turn_id`，也可省略请求体以停止当前按住说话。按住说话最多 20 秒。回复完成后可自动接话，每个窗口最长 6 秒，使用环境声判断和 700 毫秒静音检测。首轮和接话合计最多四轮。本机模式转写为空时结束当前轮。
 
-`/health.voice.dialogue` 返回 `backend`、`model`、`available`、`reason`、`provider`、`cloud_audio`、`cloud_today_estimated_usd` 和 `cloud_daily_usd_cap`。`backend` 可为 `none`（默认）、`ollama` 或 `openai_realtime`。`provider` 由回答的生成方决定，本机为 `local`，可选的 OpenAI 实时配置为 `openai`。后两个字段在本机模式返回 `null`。
+`/health.voice.dialogue` 返回 `backend`、`model`、`available`、`reason`、`provider` 和 `cloud_audio`。`backend` 可为 `none`（默认）、`ollama` 或 `openai_realtime`。`provider` 由回答的生成方决定，本机为 `local`，可选的 OpenAI 实时配置为 `openai`。
 
 | `provider` | `cloud_audio` | 数据传输 |
 | --- | --- | --- |
@@ -797,21 +778,21 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 `phase` 和 `phase_ts_ms` 取当前 `voice_turn_id` 最近一条 `voice_turn` 事件的 `data.phase` 和外层 `ts_ms`。自动接话处于 `listening` 时，`followup_deadline_ms` 为窗口最晚关闭的 Unix 毫秒时间，其余阶段为 `null`。打断时，上一轮的结束事件仍可到达，面板按轮次编号匹配。
 
-`voice_turn` SSE 的 `data` 包括 `voice_turn_id`、`chain_id`、`round`、`trigger`（手动收音为 `ptt`，自动接话为 `followup`）和 `chat_turn_id`。阶段 `phase` 依次使用 `started`、`listening`、`captured`、`transcribed`，生成时还会发送 `filler_started`、`first_sentence`、每句 `synthesized`、`playback_started`。超长句另发 `truncated`。每轮最多合成两句。单句超过 20 词时，先在 20 词内最后一个可用的逗号或从句边界截短。没有可用边界，或合成音频超过 9 秒时，丢弃该句及其后续内容，保留已经合格的句子。首句就无法播放时，沿用缓存的失败提示。动态合成的 `voice_dialogue_steps` 默认为 8，预合成的 `voice_steps` 默认为 16。末尾为 `ended`、`cancelled` 或 `error`，带 `reason` 和 `timings`。各阶段可能随空输入、固定指令或失败而省略，垫话和生成的事件可以交错。
+`voice_turn` SSE 的 `data` 包括 `voice_turn_id`、`chain_id`、`round`、`trigger`（手动收音为 `ptt`，自动接话为 `followup`）和 `chat_turn_id`。阶段 `phase` 依次使用 `started`、`listening`、`captured`、`transcribed`，生成时还会发送 `filler_started`、`first_sentence`、每句 `synthesized`、`playback_started`。超长句另发 `truncated`。每轮最多合成两句。单句超过 20 词时，先在 20 词内最后一个可用的逗号或从句边界截短。没有可用边界，或合成音频超过 9 秒时，丢弃该句及其后续内容，保留已经合格的句子。首句就无法播放时，播放缓存的失败提示。动态合成的 `voice_dialogue_steps` 默认为 8，预合成的 `voice_steps` 默认为 16。末尾为 `ended`、`cancelled` 或 `error`，带 `reason` 和 `timings`。各阶段可能随空输入、固定指令或失败而省略，垫话和生成的事件可以交错。
 
 `timings` 随每条 `voice_turn` 事件给出截至该阶段已知的时间。公共字段 `started_ms` 为本轮开始的 Unix 毫秒时间，按住说话取服务收到按下请求的时刻，自动接话取收音窗口打开的时刻。后续字段包括 `capture_ended_ms`、`recognition_elapsed_ms`、`filler_started_ms`、`first_sentence_ms`、`synthesized_ms`（每句时间数组）、`playback_started_ms` 和 `finished_ms`。除识别耗时为持续时间外，本组时间为 Unix 毫秒。主板播放开始按发送音频请求计，播放完成按主板回执计。语音转写和已播放的回复进入 `/chat/history`，消息 `source` 为 `voice`，录音只保留在处理内存中。
 
-`transcribed` 的 `data.text` 是当轮输入的完整转写。每段答案都发一次 `playback_started`，`data.text` 是当段新增的回复文字。本机模式每段对应一句。可选 OpenAI 模式用回复转写增量到达时已收到的音频时长估算段落边界，缺少中间对齐点时按时长比例取最近的词边界。最后一段带剩余全部文字，无增量时为 `""`。该模式的片段 `text` 保留拼接所需的边界空白。`timings.playback_started_ms` 是首段开始时间。垫话沿用 `filler_started`。
+`transcribed` 的 `data.text` 是当轮输入的完整转写。每段答案都发一次 `playback_started`，`data.text` 是当段新增的回复文字。本机模式每段对应一句。可选 OpenAI 模式用回复转写增量到达时已收到的音频时长估算段落边界，缺少中间对齐点时按时长比例取最近的词边界。最后一段带剩余全部文字，无增量时为 `""`。该模式的片段 `text` 保留拼接所需的边界空白。`timings.playback_started_ms` 是首段开始时间。垫话使用 `filler_started`。
 
-`GET /chat/history` 中新版 `source: "voice"` 的结束事件（`chat_end`、`chat_cancel`、`chat_error`）的 `data` 带有 `voice_turn_id`、`trigger`、`timings`（含 `started_ms`）、`reason` 和 `estimated_usd`（本机为 `null`）。无转写的轮次不创建对话消息。升级之前的历史可能缺少这些字段。
+`GET /chat/history` 的语音结束事件（`chat_end`、`chat_cancel`、`chat_error`）的 `data` 带有 `voice_turn_id`、`trigger`、`timings`（含 `started_ms`）和 `reason`。无转写的轮次不创建对话消息。
 
 `audio` 模式收到回复而云转写为空时，服务可用本机 Parakeet 对同一段收音补转写。成功时发送 `transcribed`，其中 `transcript_source` 为 `local_fallback`，并将转写及回复存入对话历史。补转写与播放并行。
 
-可选 OpenAI 模式预连实时会话。松开按键或接话结束才提交，接话静音或判为环境声时不上传。默认 `audio` 模式提交 PCM 并启用云转写。选择 `text` 时，本机 VAD 和 Parakeet 得到文字，以 `input_text` 提交，空文字不提交。两种输入均由该可选实时接口生成语音回复。提交时若尚未连上，先发 `connecting`，至多等 5 秒，超时以 `openai_connect_timeout` 结束并尝试播缓存的失败提示。同一链最多四轮共享云会话。链结束或被打断时关闭旧会话并预连下一条，新会话只带最多六条、合计不超过 800 字符的近期文字和语音消息作背景。画像和学习记录由模型按需调用本机函数获取，提醒回应的转写始终在本机。 [OpenAI Realtime 文字事件](https://developers.openai.com/api/docs/guides/realtime-conversations)
+可选 OpenAI 模式预连实时会话。松开按键或接话结束才提交，接话静音或判为环境声时不上传。默认 `audio` 模式提交 PCM 并启用云转写。选择 `text` 时，本机 VAD 和 Parakeet 得到文字，以 `input_text` 提交，空文字不提交。两种输入均由该可选实时接口生成语音回复。提交时若尚未连上，先发 `connecting`，至多等 5 秒，超时以 `openai_connect_timeout` 结束并尝试播缓存的失败提示。同一链最多四轮共享云会话。链结束或被打断时关闭当前会话并预连下一条，新会话只带最多六条、合计不超过 800 字符的近期文字和语音消息作背景。画像和学习记录由模型按需调用本机函数获取，提醒回应的转写始终在本机。 [OpenAI Realtime 文字事件](https://developers.openai.com/api/docs/guides/realtime-conversations)
 
 可选 OpenAI 模式发布 `submitted`、`first_audio`、`response_audio_done`、`tool_called`（带工具名 `tool`）。`timings` 对应的 Unix 毫秒字段为 `connecting_ms`、`submitted_ms`、`first_audio_ms`、`response_audio_done_ms` 和 `transcribed_ms`。`transcribed` 可能在首包之后到达。提交后 1.2 秒仍无回复音频才播缓存的垫话。回复以不超过 9 秒的音频片段依次发送，超过 18 秒时发 `truncated` 并取消云端生成。云端终止事件附带 `usage`（包含 `responses` 列表及 `transcription` 对象或 `null`）和 `estimated_usd`。 [OpenAI Realtime 事件](https://developers.openai.com/api/reference/resources/realtime/server-events)
 
-可选 OpenAI 模式的 `start_study` 工具接受 `goal_minutes` 和布尔值 `confirmed`。5 到 180 分钟（含）直接开始。超出范围时先返回 `{"needs_confirmation":true,"goal_minutes":2}`（以听到 2 分钟为例），本次不创建会话。模型复述听到的时长并请用户确认或纠正，用户明确确认后才能带 `confirmed:true` 再调用。省略时长或传 `null` 时沿用服务默认值。
+可选 OpenAI 模式的 `start_study` 工具接受 `goal_minutes` 和布尔值 `confirmed`。5 到 180 分钟（含）直接开始。超出范围时先返回 `{"needs_confirmation":true,"goal_minutes":2}`（以听到 2 分钟为例），本次不创建会话。模型复述听到的时长并请用户确认或纠正，用户明确确认后才能带 `confirmed:true` 再调用。省略时长或传 `null` 时使用服务默认值。
 
 `get_state` 同时提供会话已过时间和连续学习时间的分钟数及文本。模型回答时长时使用带单位的文本，例如 `0 min 12 sec`。
 
@@ -834,27 +815,27 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 | 可选 OpenAI 引擎缺少 `OPENAI_API_KEY` | `openai_key_missing` |
 | 可选实时引擎拒绝当次请求 | `openai_model_price_unknown` 或 `cloud_cap_reached` |
 
-默认 `voice_conversation_engine = "local"`，由 Silero 分段、Parakeet 识别、本机 Ollama 生成，并用 VoiceStudio 逐句合成与播放。`voice_conversation_history_max_chars` 默认 `8000`，按用户和助手正文总字符数保留从最近轮次开始的连续完整轮次。可选的 `openai_realtime` 引擎在同一个会话中发送音频，将 `voice_vad_threshold` 和 `voice_vad_min_silence_ms` 映射至服务端 VAD，前置缓冲由服务端提供。两种引擎复用现有五个工具和学习时长确认规则。板载麦克风沿用 `voice_board_agc` 音频处理。
+默认 `voice_conversation_engine = "local"`，由 Silero 分段、Parakeet 识别、本机 Ollama 生成，并用 VoiceStudio 逐句合成与播放。`voice_conversation_history_max_chars` 默认 `8000`，按用户和助手正文总字符数保留从最近轮次开始的连续完整轮次。可选的 `openai_realtime` 引擎在同一个会话中发送音频，将 `voice_vad_threshold` 和 `voice_vad_min_silence_ms` 映射至服务端 VAD，前置缓冲由服务端提供。两种引擎使用五个工具和学习时长确认规则。板载麦克风使用 `voice_board_agc` 音频处理。
 
-连续对话和按住说话共用意图与槽位识别。高置信意图由本地句向量分类，低置信时由本机 Ollama 作 JSON 判定。执行结果和实时数据填入本地模板。学习指令支持主题、时长、暂停和继续，查询支持今天的有效分钟数、会话数、最长连续时长与昨天的会话摘要。5 至 180 分钟之外的目标需要下一轮确认。`mode_focus` 与 `mode_buddy` 走同一模式切换方法，使用 `source: "voice"`，实际变更发送 `interaction_mode_changed` 并使用与拍打切换相同的屏幕和提示音。语音请求的回复使用语音模板，Buddy 模式的拍打确认词不重复播放。连续对话模型的自由聊天工具读取记录，学习状态操作由服务执行。可通过 `voice_provider = "kokoro"` 使用本机 `af_heart` 声线，或使用 `voice_conversation_voicestudio_steps` 和 `voice_conversation_first_sentence_words` 调整本机生成和合成。
+连续对话和按住说话共用意图与槽位识别。高置信意图由本地句向量分类，低置信时由本机 Ollama 作 JSON 判定。执行结果和实时数据填入本地模板。学习指令支持主题、时长、暂停和继续，查询支持今天的有效分钟数、会话数、最长连续时长与昨天的会话摘要。5 至 180 分钟之外的目标需要下一轮确认。`mode_focus` 与 `mode_buddy` 走同一模式切换方法，使用 `source: "voice"`，实际变更发送 `interaction_mode_changed` 并使用与拍打切换相同的屏幕和提示音。语音请求的回复使用语音模板，陪伴的拍打确认词不重复播放。连续对话模型的自由聊天工具读取记录，学习状态操作由服务执行。可通过 `voice_provider = "kokoro"` 使用本机 `af_heart` 声线，或使用 `voice_conversation_voicestudio_steps` 和 `voice_conversation_first_sentence_words` 调整本机生成和合成。
 
-本地连续对话使用 `voice_conversation_preroll_ms`（600）、`voice_conversation_vad_silence_ms`（700）和 `voice_conversation_tail_ms`（200）。识别器接收触发前的音频以及端点后的尾音。时长以毫秒计，收音按帧到达，最后一帧按设定尾音长度裁齐。`first_audio_ms` 从 VAD 端点回推用户说完的时刻，计入判定静音和等待尾音的时间。按住说话、提醒收音和云端 VAD 继续使用各自的现有配置。
+本地连续对话使用 `voice_conversation_preroll_ms`（600）、`voice_conversation_vad_silence_ms`（700）和 `voice_conversation_tail_ms`（200）。识别器接收触发前的音频以及端点后的尾音。时长以毫秒计，收音按帧到达，最后一帧按设定尾音长度裁齐。`first_audio_ms` 从 VAD 端点回推用户说完的时刻，计入判定静音和等待尾音的时间。按住说话、提醒收音和云端 VAD 分别使用各自的配置。
 
-`GET /health` 的 `voice.conversation` 与开始响应包含 `engine`、`idle_s` 和 `max_s`，分别表示引擎和实际的秒数上限。活动时显示该次对话开始时绑定的值，空闲时显示配置值。停止响应保留已结束对话的这三个值。
+`GET /health` 的 `voice.conversation` 与开始响应包含 `engine`、`idle_s` 和 `max_s`，分别表示引擎和实际的秒数上限。活动时显示该次对话开始时绑定的值，空闲时显示配置值。停止响应返回已结束对话的这三个值。
 
-每轮按顺序收音、处理和播放，播放结束后再等待 `voice_conversation_echo_guard_ms`（默认 `400`）。扬声器播放及保护期间丢弃麦克风帧。连续 `voice_conversation_idle_s`（默认 `60`）无语音、达到 `voice_conversation_max_s`（默认 `600`）、引擎或设备出错时自动退出。结束原因包含 `idle`、`max_duration`、`error` 和可选实时引擎的 `cost_cap`。手动停止使用 `user_stop`。对话期间不会打开提醒回应窗口。实时决策中原本要发出的建议记录为 `deferred`，`reason` 为 `conversation_active`。结束后后续决策按当前状态重新评估。录音仅在内存中处理。
+每轮按顺序收音、处理和播放，播放结束后再等待 `voice_conversation_echo_guard_ms`（默认 `400`）。扬声器播放及保护期间丢弃麦克风帧。连续 `voice_conversation_idle_s`（默认 `60`）无语音、达到 `voice_conversation_max_s`（默认 `600`）、引擎或设备出错时自动退出。结束原因包含 `idle`、`max_duration`、`error`。手动停止使用 `user_stop`。对话期间不会打开提醒回应窗口。实时决策中原本要发出的建议记录为 `deferred`，`reason` 为 `conversation_active`。结束后后续决策按当前状态重新评估。录音仅在内存中处理。
 
 ### 历史
 
-`GET /voice/conversations?limit=200` 返回 `{as_of_seq, conversations}`，按开始时间倒序。`limit` 沿用事件分页范围。每条记录包含 `conversation_id`、`engine`、`idle_s`、`max_s`、`started_ms`、`ended_ms`、`end_reason`、`turn_count` 和 `cost_usd_estimate`。在开始时固定引擎和时限。`engine` 为 `local` 或 `openai_realtime`，旧记录可从云端用量推断，无用量凭据时记为 `local`。旧记录中未知的时限为 `null`。活动记录的 `ended_ms` 和 `end_reason` 为 `null`。
+`GET /voice/conversations?limit=200` 返回 `{as_of_seq, conversations}`，按开始时间倒序。`limit` 使用事件分页范围。每条记录包含 `conversation_id`、`engine`、`idle_s`、`max_s`、`started_ms`、`ended_ms`、`end_reason` 和 `turn_count`。在开始时固定引擎和时限。`engine` 为 `local` 或 `openai_realtime`。无法确定时限时对应字段为 `null`。活动记录的 `ended_ms` 和 `end_reason` 为 `null`。
 
-`GET /voice/conversations/{conversation_id}` 返回同样的记录字段，另含 `as_of_seq` 和按顺序排列的 `turns`。每轮有 `turn_id`（聊天记录 ID）、`turn`（从 `1` 开始的对话内序号）、`user_message`、`reply`、`started_ms`、`ended_ms`、`status` 和 `timings`。未知 ID 返回 404。轮次状态为 `running`、`completed`、`cancelled` 或 `error`。对话终止时，保留有识别文字的未完成轮次。因 `error` 终止时标为 `error`，其他原因标为 `cancelled`。聊天记录使用 `source = "voice"`，按现有规则关联学习会话。
+`GET /voice/conversations/{conversation_id}` 返回同样的记录字段，另含 `as_of_seq` 和按顺序排列的 `turns`。每轮有 `turn_id`（聊天记录 ID）、`turn`（从 `1` 开始的对话内序号）、`user_message`、`reply`、`started_ms`、`ended_ms`、`status` 和 `timings`。未知 ID 返回 404。轮次状态为 `running`、`completed`、`cancelled` 或 `error`。对话终止时，保留有识别文字的未完成轮次。因 `error` 终止时标为 `error`，其他原因标为 `cancelled`。聊天记录使用 `source = "voice"`，关联对应的学习会话。
 
 进行中记录的 `reply` 随扬声器确认更新，刷新后可读取已经播完的句子。云端直接生成音频的回复以完整音频回执为准。本地或云端播放前发出的字幕增量与该字段各自更新。
 
 ### 实时事件
 
-连续语音事件沿用 `/events/stream` 的 `epoch`、`seq`、`ts_ms` 和重连机制。读取当前状态时，用 `/health.epoch` 和 `/health.seq` 与事件流衔接。同一世代内，合并历史快照时仅应用 `seq` 大于快照 `as_of_seq` 的后续事件。
+连续语音事件使用 `/events/stream` 的 `epoch`、`seq`、`ts_ms` 和重连机制。读取当前状态时，用 `/health.epoch` 和 `/health.seq` 与事件流衔接。同一世代内，合并历史快照时仅应用 `seq` 大于快照 `as_of_seq` 的后续事件。
 
 | 事件 | `data` |
 | --- | --- |
@@ -871,4 +852,4 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 开窗提醒使用决策时的 CO2 读数，播报和 OLED 显示四舍五入到 10 ppm。短休使用普通提示，暂缓后播报确认。屏幕最多两行，每行最多 16 个可打印 ASCII 字符。
 
-接受开窗提醒后，在随后的 15 分钟内，新读数低于 800 ppm 或较原决策下降至少 300 ppm 时，发出一次“空气恢复”动作。OLED 显示 `CO2 <值> ppm` 和 `Fresh air`。语音开启时播报 “Air's fresh again. Ready to get back to it?”。`action_result.data.decision_id` 与 `/dashboard/actions?decision_id=…` 使用原开窗决策 ID。空气恢复不新开回应窗口，对话期间暂缓发出。
+接受开窗提醒后，在随后的 15 分钟内，新读数低于 800 ppm 或较原决策下降至少 300 ppm 时，发出一次「空气恢复」动作。OLED 显示 `CO2 <值> ppm` 和 `Fresh air`。语音开启时播报「Air's fresh again. Ready to get back to it?」。`action_result.data.decision_id` 与 `/dashboard/actions?decision_id=…` 使用原开窗决策 ID。空气恢复不新开回应窗口，对话期间暂缓发出。

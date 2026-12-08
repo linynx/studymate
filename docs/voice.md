@@ -70,7 +70,7 @@ uv run --locked sm voice talk --service-config data/local/voice-service.toml
 | `voice_intent_margin` | `0.12`（与第二候选意图的相似度差下限） |
 | `voice_conversation_history_max_chars` | `8000`（本地引擎发送的近期完整轮次正文上限） |
 | `voice_conversation_voicestudio_steps` | 本机连续语音合成步数。省略时使用 `voice_dialogue_steps` |
-| `voice_conversation_first_sentence_words` | 本地回复首句的词数上限，默认 15 |
+| `voice_conversation_first_sentence_words` | 提示模型控制本地自由回复的首句词数。默认省略，配置时可填 1–15 |
 | `voice_conversation_idle_s` | `60`（无语音自动结束，秒） |
 | `voice_conversation_max_s` | `600`（单次对话上限，秒） |
 | `voice_conversation_echo_guard_ms` | `400`（扬声器播放后的收音保护，毫秒） |
@@ -92,7 +92,7 @@ uv run --locked sm voice talk --service-config data/local/voice-service.toml
 | `medium` | 4 | 1.08 |
 | `strong` | 6 | 1.12 |
 
-启用预设后，`voice_effect_pitch_semitones` 和 `voice_effect_formant_ratio` 可覆盖表中数值。`voice_effect_speed` 默认 `1.0`，可设到 `1.15`。效果随 `voice` 依赖组安装。无可测基频的片段沿用原声。 [Praat 处理参数](https://praat.org/manual/Sound__Change_gender___.html)
+启用预设后，`voice_effect_pitch_semitones` 和 `voice_effect_formant_ratio` 可覆盖表中数值。`voice_effect_speed` 默认 `1.0`，可设到 `1.15`。效果随 `voice` 依赖组安装。无可测基频的片段使用原声。 [Praat 处理参数](https://praat.org/manual/Sound__Change_gender___.html)
 
 ## 英文语音意图模型
 
@@ -112,7 +112,7 @@ uv run --locked --extra voice python scripts/evaluate_voice_intents.py
 
 ## 安装 Kokoro-82M
 
-`voice_provider = "kokoro"` 使用 Kokoro v1.0 的 `af_heart` 美式英语女声。该声线在上游英美语音列表中评为 A，适合英文短句与数字读报。`voice` 扩展提供 `sherpa-onnx` 和 eSpeak 音素转换。逐句生成的 PCM 在内存中转换成主板所需的 16 kHz 双声道格式。准备模型和固定播报可运行以下命令。 [上游声线表](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+`voice_provider = "kokoro"` 使用 Kokoro v1.0 的 `af_heart` 美式英语女声。`voice` 扩展提供 `sherpa-onnx` 和 eSpeak 音素转换。逐句生成的 PCM 在内存中转换成主板所需的 16 kHz 双声道格式。准备模型和固定播报可运行以下命令。 [上游声线表](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
 
 ```sh
 uv sync --locked --extra voice
