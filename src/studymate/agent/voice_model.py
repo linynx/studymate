@@ -10,6 +10,7 @@ from typing import Protocol
 import httpx
 
 from .model import ModelError
+from .ollama import OllamaClient
 
 SYSTEM = files(__package__).joinpath("voice_system_prompt.txt").read_text().strip()
 PUNCTUATION = re.compile(r"[.!?]+")
@@ -70,10 +71,7 @@ class VoiceModel(Protocol):
     def tokens(self, context: str, question: str) -> AsyncIterator[str]: ...
 
 
-class OllamaVoice:
-    def __init__(self, url, model, *, transport=None):
-        self.url, self.model, self.transport = url, model, transport
-
+class OllamaVoice(OllamaClient):
     async def tokens(self, context, question):
         messages = [{"role": "system", "content": SYSTEM + "\n\n" + context},
                     {"role": "user", "content": question}]
@@ -83,26 +81,13 @@ class OllamaVoice:
                     yield content
 
     async def require_tools(self):
-        try:
-            async with httpx.AsyncClient(base_url=self.url, timeout=5, trust_env=False, transport=self.transport) as client:
-                reply = (await client.post("/api/show", json={"model": self.model})).raise_for_status().json()
-                if reply.get("remote_host") or reply.get("remote_model"):
-                    raise ModelError("ollama_local_model_required")
-                if "tools" not in reply.get("capabilities", ()):
-                    raise ModelError("ollama_tools_unsupported")
-        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-            raise ModelError("ollama_unavailable") from None
+        await self.require_local(tools=True)
 
     async def messages(self, messages, *, tools=None):
         try:
-            async with httpx.AsyncClient(base_url=self.url, timeout=30, trust_env=False, transport=self.transport) as client:
-                payload = {
-                    "model": self.model, "stream": True, "think": False,
-                    "options": {"temperature": 0, "num_predict": 96},
-                    "messages": messages,
-                }
-                if tools is not None:
-                    payload["tools"] = tools
+            async with self.client(30) as client:
+                payload = self.chat_payload(messages, stream=True, tools=tools)
+                payload["options"]["num_predict"] = 96
                 async with client.stream("POST", "/api/chat", json=payload) as response:
                     response.raise_for_status()
                     async for line in response.aiter_lines():

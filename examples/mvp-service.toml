@@ -1,4 +1,5 @@
 perception_managed = true
+text_backend = "ollama"
 perception_source = "camera:0"
 decision_mode = "live"
 energy_check_timing = "first_pause"

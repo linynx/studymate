@@ -1,6 +1,7 @@
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import dataclass
 import logging
 import os
@@ -39,6 +40,28 @@ class DialogueOutput(Payload):
         raise ValueError("expected exactly one tool call or a nonempty reply")
 
 
+@dataclass(frozen=True)
+class DialogueInput:
+    instructions: str
+    summary: str
+    recent: list[dict]
+    turn: int
+    message: str
+    tools: list[dict]
+    steps: list[dict]
+
+    @property
+    def prompt(self) -> str:
+        return (
+            f"{self.instructions}\n对话历史：{encode({'summary': self.summary, 'turns': self.recent})}"
+            f"\n用户消息 chat:{self.turn}：{encode(self.message)}"
+            f"\n可请求的 StudyMate 工具：{encode(self.tools)}"
+            "\n每一步仅返回 JSON。请求工具时 action=tool、arguments_json 是参数对象的 JSON 字符串、reply=null。"
+            "最后回复时 action=reply、tool_name 和 arguments_json 均为 null。"
+            f"\n本轮工具结果：{encode(self.steps)}"
+        )
+
+
 class ModelError(Exception):
     def __init__(self, code: str, *, elapsed_ms: int | None = None):
         super().__init__(code)
@@ -63,8 +86,9 @@ class Model(Protocol):
     backend: str
     name: str | None
     fallback_reason: str | None
+    error: str | None
 
-    def dialogue(self, prompt: str) -> AsyncIterator[Call[DialogueOutput]]: ...
+    def dialogue(self, request: DialogueInput) -> AsyncGenerator[Call[DialogueOutput], None]: ...
 
     async def structured[T: BaseModel](self, prompt: str, schema: type[T]) -> Call[T]: ...
 
@@ -72,14 +96,15 @@ class Model(Protocol):
 class CodexCliProvider:
     backend = "codex_cli"
     fallback_reason = None
+    error = None
 
     def __init__(self, executable: str, settings: ServiceSettings):
         self.executable = executable
         self.settings = settings
         self.name = settings.model
 
-    async def dialogue(self, prompt: str) -> AsyncIterator[Call[DialogueOutput]]:
-        yield await self.structured(prompt, DialogueOutput)
+    async def dialogue(self, request: DialogueInput) -> AsyncGenerator[Call[DialogueOutput], None]:
+        yield await self.structured(request.prompt, DialogueOutput)
 
     async def structured[T: BaseModel](self, prompt: str, schema: type[T]) -> Call[T]:
         with TemporaryDirectory(prefix="studymate-codex-") as path:
@@ -179,16 +204,17 @@ def kill_group(process: asyncio.subprocess.Process) -> None:
 class FakeProvider:
     backend = "fake"
     name = "fake"
+    error = None
 
     def __init__(self, *, dialogue=(), structured=(), fallback_reason: str | None = None):
         self.steps = deque(dialogue)
         self.responses = deque(structured)
         self.fallback_reason = fallback_reason
 
-    async def dialogue(self, prompt: str) -> AsyncIterator[Call[DialogueOutput]]:
+    async def dialogue(self, request: DialogueInput) -> AsyncGenerator[Call[DialogueOutput], None]:
         if self.steps:
             step = self.steps.popleft()
-        elif prompt.endswith("本轮工具结果：[]"):
+        elif not request.steps:
             step = {"action": "tool", "tool_name": "get_state", "arguments_json": "{}", "reply": None}
         else:
             step = {
@@ -208,12 +234,53 @@ class FakeProvider:
         return Call(schema.model_validate(result), 0)
 
 
-async def select_model(settings: ServiceSettings, *, force_fake: bool = False) -> Model:
-    if force_fake:
-        return FakeProvider(fallback_reason="forced")
+async def dialogue_step(model: Model, request: DialogueInput) -> Call[DialogueOutput]:
+    async with aclosing(model.dialogue(request)) as responses:
+        try:
+            return await anext(responses)
+        except StopAsyncIteration:
+            raise ModelError("empty_model_output") from None
+
+
+class CodexWithFallback:
+    def __init__(self, primary: CodexCliProvider, fallback: Model):
+        self.primary = primary
+        self.fallback = fallback
+        self.backend, self.name = primary.backend, primary.name
+        self.fallback_reason: str | None = None
+        self.error: str | None = None
+
+    async def call[T: BaseModel](self, invoke: Callable[[Model], Awaitable[Call[T]]]) -> Call[T]:
+        started = monotonic()
+        try:
+            result = await invoke(self.primary)
+        except ModelError as error:
+            reason = error.code
+        else:
+            self.backend, self.name = self.primary.backend, self.primary.name
+            self.fallback_reason = self.error = None
+            return result
+        try:
+            result = await invoke(self.fallback)
+        except ModelError as error:
+            self.backend, self.name = self.fallback.backend, self.fallback.name
+            self.fallback_reason, self.error = reason, error.code
+            raise ModelError(error.code, elapsed_ms=round((monotonic() - started) * 1000)) from None
+        self.backend, self.name = self.fallback.backend, self.fallback.name
+        self.fallback_reason, self.error = reason, None
+        return Call(result.value, round((monotonic() - started) * 1000))
+
+    async def dialogue(self, request: DialogueInput) -> AsyncGenerator[Call[DialogueOutput], None]:
+        yield await self.call(lambda model: dialogue_step(model, request))
+
+    async def structured[T: BaseModel](self, prompt: str, schema: type[T]) -> Call[T]:
+        return await self.call(lambda model: model.structured(prompt, schema))
+
+
+async def check_codex(settings: ServiceSettings) -> tuple[CodexCliProvider | None, str | None]:
     executable = shutil.which("codex")
     if executable is None:
-        return FakeProvider(fallback_reason="codex_unavailable")
+        return None, "codex_unavailable"
     # The CLI owns credential resolution. Never read the credential store ourselves.
     with TemporaryDirectory(prefix="studymate-codex-status-") as path:
         try:
@@ -221,7 +288,22 @@ async def select_model(settings: ServiceSettings, *, force_fake: bool = False) -
                 [executable, "login", "status"], Path(path), None, settings.model_timeout_seconds,
             )
         except ModelError as error:
-            return FakeProvider(fallback_reason=error.code)
+            return None, error.code
     if status.returncode:
-        return FakeProvider(fallback_reason="codex_not_logged_in")
-    return CodexCliProvider(executable, settings)
+        return None, "codex_not_logged_in"
+    return CodexCliProvider(executable, settings), None
+
+
+async def select_model(settings: ServiceSettings, *, force_fake: bool = False) -> Model:
+    from .ollama import OllamaProvider
+
+    if force_fake:
+        return FakeProvider(fallback_reason="forced")
+    ollama = OllamaProvider(settings)
+    if settings.text_backend == "codex_cli":
+        codex, reason = await check_codex(settings)
+        if codex is not None:
+            return CodexWithFallback(codex, ollama)
+        ollama.fallback_reason = reason
+    await ollama.probe()
+    return ollama

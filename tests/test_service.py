@@ -10,7 +10,7 @@ import pytest
 
 from studymate.agent.http_service import create_app, subscribe
 from studymate.agent.fast_decisions import hard_rule
-from studymate.agent.model import Call, CodexCliProvider, DialogueOutput, FakeProvider, ModelError, select_model
+from studymate.agent.model import Call, CodexCliProvider, DialogueOutput, FakeProvider, ModelError
 from studymate.agent.service import StudyService, load_service_settings
 from studymate.agent.service_store import ServiceStore
 from studymate.agent.service_types import MemoryText, ServiceSettings, SessionRecord, StartInput
@@ -330,7 +330,7 @@ def test_compaction_retains_recent_original_turns_and_logs_replay():
             cursor, summary, history = service.chat.history()
             assert cursor == 2 and summary == "合并摘要"
             assert [row["user_message"] for row in history] == ["消息 2", "消息 3"]
-            assert "消息 0" not in service.chat.context(5, "假设", [])
+            assert "消息 0" not in service.chat.context(5, "假设", []).prompt
             assert store.events_after(0, 1)[0].data["message"] == "消息 0"
 
     asyncio.run(run())
@@ -380,7 +380,7 @@ def test_frozen_version_controls_chat_and_decision_until_stop():
         started = service.session("start", StartInput(goal_minutes=0.1))
         version = service.snapshot().profile_version
         assert service.profile.user_edit(entry.entry_id, "新版本").status == "accepted"
-        context = service.chat.context(1, "当前画像？", [])
+        context = service.chat.context(1, "当前画像？", []).prompt
         assert "旧版本" in context and "新版本" not in context
         clock.now += 7000
         service.step(clock.now)
@@ -751,20 +751,6 @@ def test_file_source_reads_snapshot_and_disables_person_simulator(tmp_path):
         assert service.health().slots["personal"].data_origin == "real"
         assert service.ingest([person(clock.now, "paper_study")])[0].status == "invalid"
         assert store.db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
-
-
-def test_missing_cli_or_login_uses_offline_model(monkeypatch):
-    monkeypatch.setattr("studymate.agent.model.shutil.which", lambda _: None)
-    model = asyncio.run(select_model(settings()))
-    assert model.backend == "fake" and model.fallback_reason == "codex_unavailable"
-
-    async def not_logged_in(*args):
-        return type("Process", (), {"returncode": 1})(), b""
-
-    monkeypatch.setattr("studymate.agent.model.shutil.which", lambda _: "/test/codex")
-    monkeypatch.setattr("studymate.agent.model.run_process", not_logged_in)
-    model = asyncio.run(select_model(settings()))
-    assert model.backend == "fake" and model.fallback_reason == "codex_not_logged_in"
 
 
 def test_codex_adapter_isolated_workspace_output_validation_and_stderr_redaction(tmp_path, monkeypatch, caplog):

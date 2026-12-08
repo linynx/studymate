@@ -684,7 +684,7 @@ class StudyService:
         return Health(
             epoch=self.store.epoch, seq=seq, now_ms=self.store.clock(),
             mode=self.agent.mode, interaction_mode=interaction_mode, interaction_mode_last_change=last_change,
-            model_backend=self.model.backend, model=self.model.name,
+            model_backend=self.model.backend, model=self.model.name, model_error=self.model.error,
             model_fallback_reason=self.model.fallback_reason, config_version=self.config.version,
             config_profile=self.settings.config_profile, config_differences=self.config_differences,
             profile_version=self.profile.current_version().version, sources=sources, slots=self.slots(),
@@ -938,6 +938,7 @@ class StudyService:
             source = record.model_dump(
                 mode="json", exclude={"summary", "profile_proposals", "probes", "decisions"},
             )
+            source["time"]["effective_minutes"] = round(record.time.effective_ms / 60_000, 2)
             source["decisions"] = [
                 item.model_dump(
                     mode="json", include={

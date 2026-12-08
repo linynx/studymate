@@ -64,6 +64,9 @@ class ServiceSettings(Payload):
     port: int = Field(default=8710, ge=1, le=65535)
     config_profile: ConfigProfile = "standard"
     agent: dict[Literal["state", "environment", "policy", "probes"], dict[str, int | float]] = Field(default_factory=dict)
+    text_backend: Literal["ollama", "codex_cli"] = "ollama"
+    text_ollama_model: str | None = Field(default=None, min_length=1)
+    text_ollama_url: str | None = Field(default=None, min_length=1)
     model: str | None = None
     reasoning_effort: str = "low"
     model_timeout_seconds: float = Field(default=120, gt=0)
@@ -741,6 +744,7 @@ class Health(EventCursor):
     model_backend: str
     model: str | None
     model_fallback_reason: str | None
+    model_error: str | None = None
     config_version: str
     config_profile: ConfigProfile = "standard"
     config_differences: list[ConfigDifference] = Field(default_factory=list)

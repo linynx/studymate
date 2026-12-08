@@ -143,7 +143,7 @@ def test_dashboard_state_perception_and_start_time():
             assert snapshot["session_id"] and snapshot["started_ms"] == NOW + 1
             assert snapshot["state"]["perception"] == raw and snapshot["state"]["state"] == "unknown"
             assert service.store.events_after(0)[-1].data["state"]["perception"] == raw
-            assert "extra_fixture" not in service.chat.context(1, "hello", [])
+            assert "extra_fixture" not in service.chat.context(1, "hello", []).prompt
             clock[0] += 1000
             person = {"type": "PersonSignal", "event_id": "person-1", "ts_ms": clock[0], "source": "desk",
                       "data_origin": "simulated", "label": "screen_study", "quality": 0.9}

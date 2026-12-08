@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from .model import DialogueOutput, ModelError
+from .model import DialogueInput, DialogueOutput, ModelError, dialogue_step
 from .service_types import MemoryText, Payload, ProfileProposal, StartInput
 from .storage import encode
 
@@ -38,10 +38,10 @@ TOOLS = {
     "end_study": (Payload, "结束当前学习会话。"),
 }
 
-TOOL_SPEC = encode([
+TOOL_SPEC = [
     {"name": name, "description": description, "arguments": schema.model_json_schema()}
     for name, (schema, description) in TOOLS.items()
-])
+]
 
 
 class Chat:
@@ -158,21 +158,16 @@ class Chat:
             return None
         return expired[-1]["turn_id"], summary
 
-    def context(self, turn: int, message: str, steps: list[dict]) -> str:
+    def context(self, turn: int, message: str, steps: list[dict]) -> DialogueInput:
         service = self.service
         _, summary, recent = self.history()
         _, profile = service.profile.context(service.session_id)
-        return (
+        instructions = (
             f"{SYSTEM}\n个人画像：{profile}"
             f"\n今天的会话小结：{encode(service.today())}"
             f"\n当前状态：{service.snapshot(include_perception=False).model_dump_json()}"
-            f"\n对话历史：{encode({'summary': summary, 'turns': recent[-service.settings.retained_turns:]})}"
-            f"\n用户消息 chat:{turn}：{encode(message)}"
-            f"\n可请求的 StudyMate 工具：{TOOL_SPEC}"
-            "\n每一步仅返回 JSON。请求工具时 action=tool、arguments_json 是参数对象的 JSON 字符串、reply=null。"
-            "最后回复时 action=reply、tool_name 和 arguments_json 均为 null。"
-            f"\n本轮工具结果：{encode(steps)}"
         )
+        return DialogueInput(instructions, summary, recent[-service.settings.retained_turns:], turn, message, TOOL_SPEC, steps)
 
     def execute(self, turn: int, step: DialogueOutput) -> dict:
         schema, _ = TOOLS[step.tool_name]
@@ -209,10 +204,7 @@ class Chat:
         elapsed = []
         try:
             while self.active == turn:
-                async for response in self.model.dialogue(self.context(turn, message, steps)):
-                    break
-                else:
-                    raise ModelError("empty_model_output")
+                response = await dialogue_step(self.model, self.context(turn, message, steps))
                 if self.active != turn:
                     return
                 step = response.value
