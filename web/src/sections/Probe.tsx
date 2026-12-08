@@ -48,6 +48,7 @@ const EMPTY: Answers = { activity: null, energy: null, suitability: null };
 
 export interface ProbeCardViewProps {
   probeId: string;
+  energyOnly?: boolean;
   pendingCount: number;
   options: ProbeOptions | null;
   optionsLoading: boolean;
@@ -92,7 +93,7 @@ export function ProbeCardView(props: ProbeCardViewProps) {
       </header>
       {props.optionsLoading && <Loading>读取选项…</Loading>}
       {props.optionsError && <ErrorLine>无法从 /probes/options 读取选项：{props.optionsError}</ErrorLine>}
-      {options && probeQuestions(options).map((question, index) => (
+      {options && probeQuestions(options).filter((question) => !props.energyOnly || question.key === "energy").map((question, index) => (
         <fieldset key={question.key} className="probe-question">
           <legend>{index + 1}. {question.title}</legend>
           <div className="choice-row">
@@ -193,6 +194,7 @@ export function ProbeCard({ arriveCollapsed = false }: { arriveCollapsed?: boole
     <>
       <div className="sr-only" aria-live="polite">{announce}</div>
       <ProbeCardView key={probeId} probeId={probeId} pendingCount={pending.length}
+        energyOnly={probeId === snapshot.value?.energy_probe_id}
         options={probeOptions.value} optionsLoading={probeOptions.loading} optionsError={probeOptions.error}
         answers={answers} busy={busy} error={error}
         collapsed={hidden.has(probeId) || (!seenProbes.has(probeId) && arriveCollapsed)}

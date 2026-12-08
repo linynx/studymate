@@ -12,6 +12,7 @@ import requests
 
 
 from perception.interface import STATE_PATH_ENV
+from src.studymate.agent.perception_expression import ExpressionSelection, select_expression
 
 
 STATE_PATH = Path(os.environ.get(STATE_PATH_ENV) or Path(__file__).with_name("state.json"))
@@ -30,19 +31,6 @@ EXPRESSIONS = (
     "reminder",
     "standby",
 )
-
-EXPRESSION_MAP = {
-    "neutral": "blink",
-    "happy": "happy",
-    "supportive": "supportive",
-    "surprised": "surprised",
-}
-
-ACTIVITY_MAP = {
-    "screen_study": "focus",
-    "paper_study": "thinking",
-    "pause": "relaxed",
-}
 
 class OLEDController:
 
@@ -94,52 +82,14 @@ class OLEDController:
         self.session.close()
 
 
-class ExpressionSelection:
-    def __init__(self):
-        self.reset()
-
-    def reset(self):
-        self.previous = {}
-        self.source = None
-
-    def update(self, face, activity):
-        candidates = {"activity": activity, "face": face}
-        changed = [
-            source for source, expression in candidates.items()
-            if expression is not None and expression != self.previous.get(source)
-        ]
-        if changed and self.source not in changed:
-            self.source = changed[0]
-        elif not changed and candidates.get(self.source) is None:
-            self.source = next(
-                (source for source, expression in candidates.items() if expression is not None),
-                None,
-            )
-        self.previous = candidates
-        return candidates.get(self.source) or "standby"
-
-
 def read_expression(selection=None):
     if selection is None:
         selection = ExpressionSelection()
     state = read_online_state()
-    if state is None:
+    expression = select_expression(state, selection) if state is not None else None
+    if expression is None:
         selection.reset()
-        return None
-
-    hint = state.get("robot_expression_hint")
-    facial_expression = state.get("facial_expression")
-    face = None
-    if state.get("expression_valid") is True and facial_expression in (
-        "neutral", "smile", "brow_furrow", "mouth_open",
-    ) and isinstance(hint, str):
-        face = EXPRESSION_MAP.get(hint)
-
-    activity = None
-    if state.get("decision_ready") is True and state.get("transition_pending") is False:
-        activity = ACTIVITY_MAP.get(state["activity"])
-
-    return selection.update(face, activity)
+    return expression
 
 
 def read_online_state():
@@ -160,23 +110,6 @@ def read_online_state():
         if not 0 <= age <= 3:
             return None
 
-        if (
-            state.get("online") is not True
-            or state.get("source") != "studymate_perception"
-            or state.get("source_kind") not in ("camera", "http")
-            or state.get("data_origin") not in (None, "real")
-        ):
-            return None
-
-        activity = state.get("activity")
-        if activity == "away":
-            return None
-        if activity != "unknown" and activity not in ACTIVITY_MAP:
-            return None
-
-        hint = state.get("robot_expression_hint")
-        if activity == "unknown" and hint == "standby":
-            return None
         return state
 
     except (

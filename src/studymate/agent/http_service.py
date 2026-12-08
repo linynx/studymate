@@ -111,7 +111,7 @@ async def subscribe(service: StudyService, after: int, turn_id: int | None = Non
 
 
 def create_app(
-    db=None, *, config=None, settings=None, mode="baseline", force_fake=False, model=None,
+    db=None, *, config=None, settings=None, mode=None, force_fake=False, model=None,
     clock=unix_ms, simulator=None, perception_command=None, defer_perception_start=False,
 ) -> FastAPI:
     settings = settings or ServiceSettings()
@@ -127,7 +127,7 @@ def create_app(
         resolved = model if model is not None else await select_model(settings, force_fake=force_fake)
         with ServiceStore(db, clock=clock) as store:
             service = StudyService(
-                store, settings, resolved, config=config, mode=mode, simulator=simulator,
+                store, settings, resolved, config=config, mode=mode or settings.decision_mode, simulator=simulator,
                 perception_command=perception_command,
             )
             app.state.service = service

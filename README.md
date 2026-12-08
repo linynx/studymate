@@ -44,10 +44,10 @@ npm --prefix web ci && npm --prefix web run build && uv run --locked sm --db dat
 
 1. 按接线表部署主板和摄像头板固件，并将电脑和两块板接入同一网络。用 USB 连接两块板，运行 `uv run --locked sm devices find` 完成设备登记及鉴权配置。 [硬件接线](docs/hardware.md) · [固件部署](firmware/README.md)
 2. 安装 FFmpeg。macOS 上使用 XGBoost 时安装 `libomp`。运行 `npm --prefix web ci && npm --prefix web run build` 构建面板，再运行 `uv run --locked --extra perception python -m perception.download_models` 准备感知模型。 [感知与登记](docs/perception.md)
-3. 按语音文档安装本机识别模型、Ollama 与语音合成后端，然后构建固定播报。将示例配置复制到本机，设置声线并使用同一份配置构建播报和启动服务。该配置使用摄像头板麦克风和本机语音引擎。 [语音配置](docs/voice.md)
+3. 使用 `examples/mvp-service.toml` 启动日常模式，默认从电脑摄像头获取感知、从主板获取环境读数，首次自然停顿询问精力。该配置关闭定时研究问卷。启用语音时，按语音文档安装本机识别模型、Ollama 与语音合成后端，可复制该配置选择声线和麦克风。只使用屏幕时可设置 `voice_enabled = false` 和 `voice_input = "none"`。 [语音配置](docs/voice.md)
 
 ```sh
-uv run --locked --extra model --extra perception --extra voice sm serve --service-config data/local/voice-service.toml --mode live
+uv run --locked --extra model --extra perception --extra voice sm serve --service-config examples/mvp-service.toml
 ```
 
 在开发面板的「视频和感知」区块确认画面并点击「登记本人」，在页面顶部的「连接和设备」区块核对麦克风与板端输出状态。要开启连续语音对话，从顶栏打开「对话」，切换到「连续对话」并开启「对话模式」，也可单次拍打。短时演示可用 `examples/demo-service.toml` 创建本机配置。

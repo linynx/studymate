@@ -124,7 +124,7 @@ class VoiceWake:
             return "conversation_active"
         if service.voice_dialogue.active is not None:
             return "dialogue_active"
-        if service.voice.task is not None:
+        if service.voice.task is not None or service.energy_check.active:
             return "voice_window_active"
         if service.chat.active is not None:
             return "chat_busy"

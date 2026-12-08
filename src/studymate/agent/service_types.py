@@ -76,6 +76,8 @@ class ServiceSettings(Payload):
     consolidation_min_minutes: float = Field(default=5, gt=0)
     default_goal_minutes: float = Field(default=45, ge=1 / 60_000)
     decision_model_dir: str = "models/decision"
+    decision_mode: Literal["baseline", "live"] = "baseline"
+    energy_check_timing: Literal["off", "first_pause"] = "off"
     exploration_margin_threshold: float | None = Field(default=None, gt=0, le=1)
     history_context_fields: list[Literal["state", "load", "co2_high", "co2_rising", "at_goal"]] = Field(
         default_factory=lambda: ["at_goal"],
@@ -368,6 +370,7 @@ class Snapshot(Payload):
     profile_version: str | None
     state: dict[str, Any]
     pending_probes: list[str]
+    energy_probe_id: str | None = None
     slots: dict[str, SlotHealth]
     exploration_count: int = 0
 
@@ -395,6 +398,10 @@ class DecisionRecord(OutputAudit):
     snapshot: dict[str, Any]
     reason: str
     emitted: bool
+    emitted_ms: int | None = None
+    ventilation_recovered_ms: int | None = None
+    ventilation_recovered_ppm: float | None = None
+    ventilation_notified_ms: int | None = None
     contains_simulated_data: bool
     contains_replay_data: bool = False
     backend: Literal["rules", "xgboost"] = "rules"
@@ -537,7 +544,7 @@ class StreamEvent(Payload):
         "chat_tool_result", "chat_end", "chat_error", "chat_cancel", "perception_status", "enrollment_result", "device_status",
         "action_result", "voice_window", "voice_turn", "voice_wake", "voice_conversation", "voice_transcript",
         "interaction_mode_changed", "tap", "voice_changed", "voice_effect_changed", "action_group", "exploration",
-        "decision_model_changed",
+        "decision_model_changed", "energy_check",
     ]
     turn_id: int | None
     data: dict[str, Any]

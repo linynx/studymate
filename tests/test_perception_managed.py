@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from test_hardware_actions import main_board, TOKEN
+
 from studymate.agent.http_service import create_app, subscribe
 from studymate.agent import perception_process
 from studymate.agent.perception_process import ChildLog, LOG_BYTES
@@ -71,12 +73,12 @@ def test_managed_settings_defaults_and_manual_inputs():
 
 
 @asynccontextmanager
-async def managed_api(case, port=None, *, disabled=False, db=":memory:", **settings_options):
+async def managed_api(case, port=None, *, disabled=False, db=":memory:", environment_source="http", **settings_options):
     if port is None:
         with bind_local_port() as sock:
             port = sock.getsockname()[1]
     settings = ServiceSettings(
-        perception_managed=True, perception_port=port, environment_source="http", **settings_options,
+        perception_managed=True, perception_port=port, environment_source=environment_source, **settings_options,
     )
     if disabled:
         settings = settings.without_perception()
@@ -434,3 +436,26 @@ def test_managed_mac_permission_detection_never_opens_camera(monkeypatch, author
         managed.check_camera_permission()
     monkeypatch.setattr(managed, "sys", SimpleNamespace(platform="linux"))
     managed.check_camera_permission()
+
+
+def test_managed_snapshot_reaches_oled_in_live_session(managed_workspace, main_board):
+    main_board.status["background_expressions"] = True
+
+    async def run():
+        async with managed_api(
+            "running", decision_mode="live", environment_source="device", main_url=main_board.url,
+            main_action_token=TOKEN, camera_url=None,
+        ) as (client, service):
+            async with httpx.AsyncClient(trust_env=False) as wire:
+                await service.devices.read(wire, service.devices.main, "status")
+            await wait_for_status(client, "running")
+            (await client.post("/sessions/start", json={"goal_minutes": 25})).raise_for_status()
+
+            async def face_sent():
+                return any(kind == "display" and params.get("source") == "perception"
+                           and params.get("expression") == "relaxed" for _, kind, params, _ in main_board.posts)
+
+            await until(face_sent)
+            assert Path(MANAGED_SNAPSHOT).is_file()
+            assert service.agent.memory.person["snapshot"]["source_kind"] == "camera"
+    asyncio.run(run())

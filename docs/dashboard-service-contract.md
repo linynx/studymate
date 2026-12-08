@@ -134,7 +134,9 @@
 
 ## 决策和反馈
 
-`GET /decisions`、`GET /decisions/{decision_id}`、SSE `decision` 事件和会话详情使用同一版决策字段。每条记录带 `backend`、`model_version`、`probabilities` 和 `hard_rule`。`interaction_mode` 保存作出决策时的模式，旧记录返回 `null`。后端为 `rules` 时，`model_version` 和 `probabilities` 为 `null`。硬规则阻止推理时保留后端和模型版本，`probabilities` 为 `null`，例如 `hard_rule: "person_stale"`。每条记录的 `actions` 列出同一决策的动作及结果，空时返回数组 `[]`。普通提醒的任一板端动作成功时 `emitted` 为 `true`。收到回执时发布更新的同一决策。
+`GET /decisions`、`GET /decisions/{decision_id}`、SSE `decision` 事件和会话详情使用同一版决策字段。每条记录带 `backend`、`model_version`、`probabilities` 和 `hard_rule`。`interaction_mode` 保存作出决策时的模式，旧记录返回 `null`。后端为 `rules` 时，`model_version` 和 `probabilities` 为 `null`。硬规则阻止推理时保留后端和模型版本，`probabilities` 为 `null`，例如 `hard_rule: "person_stale"`。每条记录的 `actions` 列出同一决策的动作及结果，空时返回数组 `[]`。
+
+普通提醒首个有效输出的成功回执确认送达，设置 `emitted` 和 `emitted_ms`。可感知的屏幕内容、手势和有声提示均可确认本次提醒。等待、失败和全抑制均不消耗用户额度。主板出错且整组未能送达时进入独立的 15 秒重试间隔。用户回应通过原 `decision_id` 保存为 `feedback` 和 `feedback_ts_ms`。接受开窗后，原会话的恢复测量写入 `ventilation_recovered_ms` 和 `ventilation_recovered_ppm`，回访送达另写 `ventilation_notified_ms`。这三项在相应事件尚未发生时返回 `null`。
 
 决策记录的 `planned_outputs`、`delivered_outputs` 和 `suppressed_outputs` 汇总该决策关联的动作组。通道列表去重，省略项按 `{kind, reason}` 去重。同一通道可在一组下发、在另一组省略。`actions` 中的每条记录返回它所属组的三项字段。历史记录及未进入动作流程的决策返回空数组。
 
@@ -255,6 +257,8 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 ## 探针和心跳
 
 `GET /probes/options` 保留面板的三个选项数组名，另提供 `questions` 和 `option_labels`。文案及选项来自 `probe_options.py`，原 `/openapi.json` 的 `ProbeInput` 枚举仍可读。
+
+日常配置启用 `energy_check_timing = "first_pause"` 后，live 会话进入首次有效自然停顿时打开一次精力自评。状态中的 `energy_probe_id` 用于在已有探针面板仅显示精力问题，回填沿用 `POST /probes/{probe_id}/answer`。SSE `energy_check` 记录原会话、探针、模式、有效期和答复状态。30 秒内可从面板提交 `good` 或 `low`，buddy 有已确认的语音提问时也可口答。已过期、已回答或属于其他会话的探针返回 409。
 
 ```json
 {
@@ -638,11 +642,11 @@ data: {"seq":39,"ts_ms":1796163719507,"kind":"device_status","turn_id":null,"dat
 }
 ```
 
-`target` 对应设备页的 `oled`、`servo`、`speaker`，`kind` 为 `display`、`gesture`、`sound` 或 `voice`。`detail` 是文本，屏幕的两行由换行符分隔。手动触发时 `trigger` 为 `manual`，`decision_id` 为 `null`。`duration_ms` 是从记录请求到记录回执的毫秒数。进行中 `result`、`error` 和 `duration_ms` 均为 `null`。结束时结果为 `ok`、`failed`、`timeout` 或 `skipped`。板端 `busy` 和 `expired` 归入 `failed`。未初始化的输出记为 `skipped / not_initialized`。一项动作失败、超时或跳过后，后续已初始化的输出继续按顺序执行。
+`target` 对应设备页的 `oled`、`servo`、`speaker`，`kind` 为 `display`、`gesture`、`sound` 或 `voice`。`detail` 是文本，屏幕的两行由换行符分隔。手动触发时 `trigger` 为 `manual`，`decision_id` 为 `null`。`duration_ms` 是从记录请求到记录回执的毫秒数。进行中 `result`、`error` 和 `duration_ms` 均为 `null`。结束时结果为 `ok`、`failed`、`timeout` 或 `skipped`。板端 `busy` 和 `expired` 归入 `failed`。未初始化的输出记为 `skipped / not_initialized`。板端状态不明时会阻止后续动作下发，记录 `board_state_unknown`。
 
 `planned_outputs` 记录应用模式和语音开关前配置的通道，取值为 `display`、`gesture`、`sound`、`voice`。文字及表情共用 `display`。`delivered_outputs` 记录服务已发起板端 HTTP POST 的通道，执行结果仍由 `result` 和 `error` 表达。`suppressed_outputs` 记录下发前省略的 `{kind, reason}`，原因包括 `interaction_mode_focus`、`voice_disabled`、`voice_cache_missing`、`not_initialized`、`board_unconfigured`、`board_offline`、下发前的 `timeout` 和 `interrupted`。正在等待下发的通道暂时只出现在计划列表。
 
-每个 `action_id` 有两条 `action_result` SSE。第一条记录请求，`result` 为 `null`。第二条带最终结果。`data` 均为上述动作对象，外层 `seq` 与设备及决策事件共用。面板按 `action_id` 比较序号。仅应用更大的 SSE 序号，GET 的 `as_of_seq` 大于等于已有单条动作序号时才覆盖。
+每个 `action_id` 的首条 `action_result` SSE 记录请求，`result` 为 `null`。第二条报告服务当时获取的结果。超时或取消后，若确认板端终态，同一动作会发布更晚的结果。`data` 均为上述动作对象，外层 `seq` 与设备及决策事件共用。面板按 `action_id` 比较序号。仅应用更大的 SSE 序号，GET 的 `as_of_seq` 大于等于已有单条动作序号时才覆盖。
 
 SSE 中的三个输出字段是发布该事件时的动作组快照。动作列表和测试响应读取当前已保存的动作组状态。后续通道可能在较新的动作事件中才出现，面板可用 `group_id` 关联整组进度。升级前的历史记录返回空数组。
 
@@ -660,7 +664,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 整组的设备预检仅在主板未配置、离线或三个输出都未初始化时拒绝，返回 HTTP 409 及 `{"detail":{"code":"board_unconfigured"}}`、`board_offline` 或 `not_initialized` 对应的错误码。单独测试某个输出时，未初始化或忙碌的预检也可返回 409。手动触发最小间隔为 3000 毫秒，触发过密时在下发前返回 HTTP 429 与 `{"detail":{"code":"rate_limited","retry_after_ms":3000}}`，等待时长以实际响应为准。
 
-自动动作只在 live 模式触发。发送顺序为显示、手势、提示音，以及可选的语音。板端相对有效期为 30 秒。`timeout_ms` 是服务从记录请求到必须给出最终结果的最长时间，显示、手势及提示音为 20 秒，语音为 30 秒。单次 HTTP 3 秒无响应也会记为超时。`accepted` 后每 250 ms 查询最终回执。失败的动作不会重发。手动测试可以在 baseline 模式调用。
+自动动作只在 live 模式触发。发送顺序为显示、手势、提示音，以及可选的语音。普通提醒出队前重新检查原会话、停顿和 20 秒的派发有效期。板端相对有效期为 30 秒。`timeout_ms` 是服务从记录请求到必须给出结果的最长时间，显示、手势及提示音为 20 秒，语音为 30 秒。单次 HTTP 3 秒无响应也会记为超时。`accepted` 后每 250 ms 查询最终回执。超时会保留待确认的板端动作 ID，服务重启也会查询该 ID。同一物理请求不会重发。手动测试可以在 baseline 模式调用。
 
 ## 语音播报与回应
 

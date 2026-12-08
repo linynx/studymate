@@ -61,6 +61,8 @@ class BoardStatus(CameraTelemetry):
     uptime_ms: int | None = Field(default=None, ge=0)
     last_action: BoardReceipt | None = None
     actuators: dict[str, BoardActuator] | None = None
+    output_fault: bool | None = None
+    background_expressions: bool = False
 
 
 class Reading(Payload):

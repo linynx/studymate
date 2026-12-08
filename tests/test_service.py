@@ -73,9 +73,11 @@ def test_demo_config_and_health_differences(tmp_path, monkeypatch):
     async def run():
         mvp = load_service_settings(EXAMPLES / "mvp-service.toml")
         demo = load_service_settings(EXAMPLES / "demo-service.toml")
-        assert mvp.model_dump(exclude={"config_profile", "agent", "consolidation_min_minutes"}) == demo.model_dump(
-            exclude={"config_profile", "agent", "consolidation_min_minutes"},
-        )
+        excluded = {"config_profile", "agent", "consolidation_min_minutes", "decision_mode", "energy_check_timing"}
+        assert mvp.model_dump(exclude=excluded) == demo.model_dump(exclude=excluded)
+        assert (mvp.decision_mode, mvp.energy_check_timing) == ("live", "first_pause")
+        assert mvp.agent["probes"]["count"] == 0
+        assert (demo.decision_mode, demo.energy_check_timing) == ("baseline", "off")
         expected = {
             "agent.policy.cooldown_seconds": (300, 60),
             "agent.policy.max_suggestions": (3, 6),
@@ -721,7 +723,7 @@ def test_service_reuses_http_and_simulated_runtime_path():
                     assert all(i.status == "accepted" for i in service.ingest(events))
                 service.step(clock.now)
             rows = service.decisions(session_id)
-            assert rows and any(row.actions for row in rows)
+            assert rows and any(row.planned_outputs and row.suppressed_outputs for row in rows)
             assert not any(row.emitted for row in rows)
             assert all(row.contains_simulated_data for row in rows)
             assert all(slot.data_origin == "simulated" for slot in service.snapshot().slots.values())

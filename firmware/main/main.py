@@ -92,6 +92,19 @@ def make_accelerometer(constructor, bus, device, boot_id):
     return constructor(bus, clock, boot_id)
 
 
+def update_idle_display(oled, readings, connected, actions, shown):
+    if actions.display_owned():
+        return None
+    state = (readings.seq, connected)
+    if oled is not None and state != shown and actions.outputs_idle():
+        try:
+            display(oled, readings, connected)
+        except OSError:
+            actions.device.last_error = "oled_write_failed"
+        return state
+    return shown
+
+
 def run():
     from device_http import BOOT_ID, Device, LOOP_MS
 
@@ -131,15 +144,7 @@ def run():
         readings.step()
         accelerometer.step(device.uptime_ms, actions.tap_suppressed())
         actions.step()
-        state = (readings.seq, connected)
-        if actions.display_owned():
-            shown = None
-        elif oled is not None and state != shown:
-            try:
-                display(oled, readings, connected)
-            except OSError:
-                device.last_error = "oled_write_failed"
-            shown = state
+        shown = update_idle_display(oled, readings, connected, actions, shown)
         http.step(connected)
         if http.requests or actions.active is not None:
             delay = 5

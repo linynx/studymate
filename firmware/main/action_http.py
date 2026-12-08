@@ -9,6 +9,7 @@ from actuators import CHUNK_BYTES, valid_id
 HEADER_LIMIT = 2048
 ACTION_LIMIT = 1024
 REQUEST_IDLE_MS = 2000
+REQUEST_SETUP_MS = 3000
 MAX_CLIENTS = 4
 WOULD_BLOCK = (errno.EAGAIN, getattr(errno, "EWOULDBLOCK", errno.EAGAIN))
 
@@ -127,15 +128,13 @@ class Request:
             expiry = int(expiry)
         except ValueError:
             expiry = None
+        previous = actions.lookup(action_id)
         result = actions.start_audio(action_id, length, expiry, self.received)
-        if result["result"] != "accepted":
+        if previous is not None or result["result"] != "accepted":
             self.respond(result)
-        elif actions.active is not None and self.server.audio_owner is None:
-            self.audio_id = action_id
-            self.server.audio_owner = self
-            self.remaining, self.phase = length, "audio"
         else:
-            self.respond(result)
+            self.audio_id = action_id
+            self.remaining, self.phase = length, "audio"
 
     def handle_action(self):
         try:
@@ -157,21 +156,28 @@ class Request:
         count -= count % 4
         if not count:
             return
-        data = bytes(self.buffer[:count])
-        self.buffer = self.buffer[count:]
-        self.remaining -= count
-        result = self.server.actions.feed_audio(data, final=self.remaining == 0)
+        data = memoryview(self.buffer)[:count]
+        written, result = self.server.actions.feed_audio(data, final=self.remaining == count)
+        if written:
+            self.buffer = self.buffer[written:]
+            self.remaining -= written
+            self.last_progress = time.ticks_ms()
         if result is not None:
             self.respond(result)
         elif self.remaining == 0:
             self.phase = "drain"
 
     def step(self):
-        if self.phase == "drain":
+        if self.phase in ("audio", "drain"):
             result = self.server.actions.lookup(self.audio_id)
-            if result is not None and result["result"] != "accepted":
+            if result is None:
+                return False
+            if result["result"] != "accepted":
                 self.respond(result)
-            return True
+            elif self.phase == "drain":
+                return True
+        if self.phase in ("headers", "action") and time.ticks_diff(time.ticks_ms(), self.received) >= REQUEST_SETUP_MS:
+            return False
         if time.ticks_diff(time.ticks_ms(), self.last_progress) >= REQUEST_IDLE_MS:
             if self.phase != "audio":
                 return False
@@ -218,7 +224,6 @@ class MainHTTP:
         self.device, self.readings, self.actions = device, readings, actions
         self.accelerometer = accelerometer
         self.requests = []
-        self.audio_owner = None
         try:
             from action_config import TOKEN
             self.token = TOKEN.encode() if isinstance(TOKEN, str) else b""
@@ -249,6 +254,4 @@ class MainHTTP:
                 except OSError:
                     pass
                 finally:
-                    if request is self.audio_owner:
-                        self.audio_owner = None
                     self.requests.remove(request)

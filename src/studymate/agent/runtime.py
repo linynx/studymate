@@ -7,7 +7,7 @@ import random
 
 from .clock import unix_ms
 from .config import Config, milliseconds
-from .events import AUTO_AWAY, FEEDBACK, SESSION, SUGGESTION
+from .events import AUTO_AWAY, FEEDBACK, SESSION, SUGGESTION, SUGGESTION_DELIVERED
 from .memory import LabelCalibrator, Memory
 from .fast_decisions import SUGGESTION_ACTIONS
 from .policy import decide, defer_at_goal
@@ -61,7 +61,7 @@ class Agent:
             breaks = []
             for row in group:
                 event = json.loads(row["payload"])
-                if event["type"] == SUGGESTION:
+                if event["type"] in (SUGGESTION, SUGGESTION_DELIVERED):
                     suggestions.append(event)
                 elif row["internal"] and event["type"] == SESSION and event["source"] == AUTO_AWAY:
                     breaks.append(event)
@@ -70,7 +70,8 @@ class Agent:
             # Automatic breaks were recorded after settling the sensor state at this timestamp.
             self.evaluate(at_ms, None, breaks)
             for event in suggestions:
-                self.memory.apply(event, at_ms)
+                if event["type"] == SUGGESTION_DELIVERED or self.count_at_selection(event["mode"], event["action"]):
+                    self.memory.apply(event, at_ms)
         self.advance(through_ms, None)
         self.cursor = through_ms
 
@@ -175,6 +176,10 @@ class Agent:
                     (at_ms, previous.id),
                 )
                 self.db.execute(
+                    "UPDATE probes SET status='skipped',answered_ms=? "
+                    "WHERE session_id=? AND ordinal=0 AND status='prompted'", (at_ms, previous.id),
+                )
+                self.db.execute(
                     "UPDATE probes SET status='missed' WHERE session_id=? AND status IN ('scheduled','prompted')",
                     (previous.id,),
                 )
@@ -226,14 +231,15 @@ class Agent:
         )
         if decision.action not in SUGGESTION_ACTIONS:
             return decision_id
-        event = self.store.internal_event(
-            SUGGESTION, decision_id, session_id, at_ms, mode=self.mode, action=decision.action,
-        )
-        self.store.insert_event(
-            event, internal=True, applied_ms=at_ms, received_ms=at_ms if self.replay else result.received_ms,
-        )
-        self.link_internal_event(decision_id, session_id)
-        self.memory.apply(event, at_ms)
+        if self.count_at_selection(self.mode, decision.action):
+            event = self.store.internal_event(
+                SUGGESTION, decision_id, session_id, at_ms, mode=self.mode, action=decision.action,
+            )
+            self.store.insert_event(
+                event, internal=True, applied_ms=at_ms, received_ms=at_ms if self.replay else result.received_ms,
+            )
+            self.link_internal_event(decision_id, session_id)
+            self.memory.apply(event, at_ms)
         if self.mode == "baseline":
             self.db.execute(
                 "UPDATE sessions SET shadow_suggestions=shadow_suggestions+1 WHERE session_id=?", (session_id,),
@@ -241,6 +247,9 @@ class Agent:
         else:
             self.record_output(decision_id, at_ms, decision, result)
         return decision_id
+
+    def count_at_selection(self, mode, action):
+        return True
 
     def record_output(self, decision_id, at_ms, decision, result):
         self.db.execute(
@@ -286,13 +295,13 @@ class Agent:
         if session is None or session.goal_ms is None:
             return
         due = self.db.execute(
-            "SELECT probe_id FROM probes WHERE session_id=? AND status='scheduled' "
+            "SELECT probe_id FROM probes WHERE session_id=? AND ordinal>0 AND status='scheduled' "
             "AND scheduled_ms<=? ORDER BY ordinal DESC", (session.id, now),
         ).fetchall()
         if not due:
             return
         last_prompt = self.db.execute(
-            "SELECT MAX(prompted_ms) FROM probes WHERE session_id=?", (session.id,),
+            "SELECT MAX(prompted_ms) FROM probes WHERE session_id=? AND ordinal>0", (session.id,),
         ).fetchone()[0]
         separation = milliseconds(self.config.probes.spacing_seconds)
         latest = session.started_ms + round(session.goal_ms * self.config.probes.latest_fraction)

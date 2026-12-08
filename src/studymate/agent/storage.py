@@ -322,6 +322,7 @@ class Store:
     def answer_probe(
         self, probe_id: str, now: int, *, activity: str | None = None, energy: str | None = None,
         suitability: str | None = None, adapter_snapshot: dict | None = None,
+        session_scoped: bool = False,
     ) -> None:
         answers = (activity, energy, suitability)
         for answer, options in zip(answers, (ACTIVITIES, ENERGIES, SUITABILITIES), strict=True):
@@ -344,5 +345,5 @@ class Store:
                 self.db.execute("INSERT INTO adapter_probe_snapshots VALUES(?,?)", (probe_id, encode(adapter_snapshot)))
             self.insert_event(self.internal_event(
                 PROBE, probe_id, row["session_id"], now, activity=activity, suitability=suitability,
-                energy=energy, skipped=skipped,
+                energy=energy, skipped=skipped, **({"session_scoped": True} if session_scoped else {}),
             ), internal=True, received_ms=now)

@@ -42,6 +42,8 @@ uvx mpremote connect "$MAIN_USB" fs cp firmware/shared/device_http.py firmware/m
 - `GET /action/<id>` 返回 `accepted`、`done`、`busy`、`expired` 或 `error`。忙时不排队。当前开机最近 32 个已结束的 ID 和正在执行的 ID 会去重，GET 读取结果不需要令牌。动作 POST 的业务结果使用 HTTP 200，协议错误使用 HTTP 400。
 - `/status` 附带 `last_action` 和 `actuators`。动作回执的 `completed_ms` 是板端开机后的毫秒数，`reason` 给出错误码。初始化状态表示板端驱动已启动。
 
+主板一次只驱动播放器、舵机和 OLED 中的一项。静态画面保留时，其他设备仍可执行动作。读数页和监听图标只在输出空闲时写屏。PWM 回位并关闭、I²S 排空并关闭后才返回成功。驱动关闭失败会设置 `/status.output_fault`，板端继续提供传感器和状态读取，重启前拒绝新的物理输出。对未知动作 ID 发送同类动作和零有效期可登记一个 `expired` 回执。已知 ID 始终返回原状态，这让主机可以处理遗失的请求或应答。
+
 ## 主板 OLED 表情
 
 板端与本机动作 API 支持原有六种表情及 `supportive`、`surprised`、`thinking`、`relaxed`、`reminder`、`standby` 六种独立效果。仅播放表情时使用 `expression` 与 `hold_s`；动画过程中环境采样和 HTTP 继续运行。`reminder` 为高优先级普通显示表情，不接受 `source: "perception"`。`standby` 可以作为 AI 背景表情，沿用相同租约与抢占规则。

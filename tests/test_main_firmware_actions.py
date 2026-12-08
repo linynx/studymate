@@ -3,6 +3,7 @@ import json
 import math
 import struct
 import sys
+from time import monotonic_ns
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +23,7 @@ def hardware(monkeypatch):
 
     monkeypatch.setattr(action_http, "time", clock)
     connections = deque()
+    intervals = []
 
     class Board:
         @property
@@ -41,6 +43,7 @@ def hardware(monkeypatch):
             assert pin == 4 and freq == 50 and duty_u16 == 0
             self.positions = []
             self.closed = False
+            self.span = monotonic_ns(), now[0]
             self.instances.append(self)
 
         def duty_u16(self, value):
@@ -48,6 +51,7 @@ def hardware(monkeypatch):
 
         def deinit(self):
             self.closed = True
+            intervals.append(("PWM", self.span[0], monotonic_ns(), self.span[1], now[0]))
 
     class Audio:
         TX, STEREO = 1, 2
@@ -57,6 +61,7 @@ def hardware(monkeypatch):
             assert channel == 0 and kwargs == dict(sck=25, ws=19, sd=21, mode=1, bits=16, format=2, rate=16000, ibuf=4096)
             self.data = bytearray()
             self.closed = False
+            self.span = monotonic_ns(), now[0]
             self.instances.append(self)
 
         def write(self, data):
@@ -66,6 +71,7 @@ def hardware(monkeypatch):
 
         def deinit(self):
             self.closed = True
+            intervals.append(("I2S", self.span[0], monotonic_ns(), self.span[1], now[0]))
 
     class Socket:
         def __init__(self, *chunks):
@@ -97,8 +103,13 @@ def hardware(monkeypatch):
 
     lcd = []
     icons = []
+
+    def show():
+        started = monotonic_ns()
+        intervals.append(("OLED", started, monotonic_ns(), now[0], now[0]))
+
     oled = SimpleNamespace(
-        fill=lambda _: lcd.clear(), text=lambda line, *_: lcd.append(line), show=lambda: None,
+        fill=lambda _: lcd.clear(), text=lambda line, *_: lcd.append(line), show=show,
         framebuf=SimpleNamespace(
             fill_rect=lambda *rect: icons.append(rect),
             hline=lambda *line: icons.append(line), vline=lambda *line: icons.append(line),
@@ -120,6 +131,7 @@ def hardware(monkeypatch):
     return SimpleNamespace(
         controller=controller, http=http, lcd=lcd, icons=icons, pwm=PWM.instances, audio=Audio.instances, now=now,
         connect=lambda *chunks: (connections.append(sock := Socket(*chunks)), sock)[1], pump=pump,
+        intervals=intervals, oled=oled,
     )
 
 
@@ -483,6 +495,7 @@ def test_display_gesture_deduplicates_and_deactivates_pwm(hardware):
 def test_action_invalid_params_expiry_and_bounded_deduplication(hardware):
     controller = hardware.controller
     assert submit(controller, "expired", "gesture", {"name": "raise_hand"}, 0)["result"] == "expired"
+    assert submit(controller, "expired", "gesture", {"name": "raise_hand"})["result"] == "expired"
     assert submit(controller, "bad-display", "display", {"lines": ["test"], "hold_s": 0})["reason"] == "invalid_hold_s"
     assert submit(controller, "bad-gesture", "gesture", {"name": "raise_hand", "hold_s": 11})["reason"] == "invalid_hold_s"
     assert submit(controller, "bad-sound", "sound", {"name": "chime", "volume": True})["reason"] == "invalid_volume"
@@ -490,6 +503,35 @@ def test_action_invalid_params_expiry_and_bounded_deduplication(hardware):
         assert submit(controller, str(index), "display", {"lines": ["ok"]})["result"] == "done"
     assert controller.lookup("0")["result"] == "done" and controller.lookup("expired") is None
     assert len(controller.recent) == 32
+
+
+def test_zero_expiry_audio_fences_the_id_without_opening_a_driver(hardware):
+    controller = hardware.controller
+    drivers = len(hardware.audio)
+    abandoned = controller.start_audio("abandoned", 0, 0, hardware.now[0])
+    assert abandoned["result"] == "expired"
+    assert controller.start_audio("abandoned", 64, 30_000, hardware.now[0]) == abandoned
+    assert len(hardware.audio) == drivers
+
+
+def test_duplicate_audio_never_takes_over_a_draining_id(hardware):
+    controller = hardware.controller
+    headers = (
+        b"POST /audio HTTP/1.1\r\nX-StudyMate-Token: fixture\r\nX-Action-ID: draining\r\n"
+        b"X-Expires-Ms: 30000\r\nContent-Length: 64\r\n\r\n"
+    )
+    hardware.connect(headers + b"\x01" * 64)
+    hardware.pump(1)
+    original, = hardware.http.requests
+    assert original.phase == "drain"
+    original.close()
+    hardware.http.requests.remove(original)
+    duplicate = hardware.connect(headers + b"\x02" * 64)
+    hardware.pump(40)
+    assert duplicate.json()["result"] == "accepted"
+    assert controller.lookup("draining")["written_bytes"] == 64
+    clip = hardware.audio[-1].data
+    assert clip[:64] == b"\x01" * 64 and not any(clip[64:])
 
 
 def test_http_audio_stream_auth_bytes_readings_and_chime(hardware):
@@ -519,6 +561,99 @@ def test_http_audio_stream_auth_bytes_readings_and_chime(hardware):
     hardware.pump(200)
     assert controller.lookup("sound")["written_bytes"] == 57_600 and hardware.audio[-1].closed
 
+
+def test_output_intervals_include_idle_oled_pwm_return_and_audio_disconnect(hardware, monkeypatch):
+    monkeypatch.setitem(sys.modules, "device_http", SimpleNamespace(BOOT_ID="test", Device=object, LOOP_MS=20))
+    from firmware.main import main
+
+    ctl = hardware.controller
+    hardware.intervals.clear()  # Initialization probes drive one peripheral at a time.
+    reading = SimpleNamespace(seq=1, values=(700, 22, 45))
+    assert main.update_idle_display(hardware.oled, reading, True, ctl, None) == (1, True)
+    assert submit(ctl, "short-overlay", "display", {"lines": ["Reminder"], "hold_s": 1})["result"] == "done"
+    assert submit(ctl, "raise", "gesture", {"name": "raise_hand", "hold_s": 1})["result"] == "accepted"
+    hardware.pump(210)
+    assert ctl.servo is not None and ctl.display_until is None
+    assert main.update_idle_display(hardware.oled, reading, True, ctl, None) is None
+    assert submit(ctl, "late-listen", "display", {"expression": "listening"})["result"] == "busy"
+    assert submit(ctl, "tap-sound", "sound", {"name": "chime"})["result"] == "busy"
+    status = hardware.connect(b"GET /status HTTP/1.1\r\n\r\n")
+    hardware.pump(3)
+    assert status.json()["actuators"]["servo"]["pwm_active"]
+    hardware.pump(180)
+    assert ctl.lookup("raise")["result"] == "done" and hardware.pwm[-1].closed
+    assert main.update_idle_display(hardware.oled, reading, True, ctl, None) == (1, True)
+
+    # The presenter can disconnect while streaming. The audio slot remains
+    # occupied until deinit, then a new OLED write can start.
+    audio = (
+        b"POST /audio HTTP/1.1\r\nX-StudyMate-Token: fixture\r\nX-Action-ID: cut\r\n"
+        b"X-Expires-Ms: 30000\r\nContent-Length: 1024\r\n\r\n"
+    )
+    hardware.connect(audio + b"\x01" * 256, None, b"")
+    hardware.pump(1)
+    assert ctl.audio is not None
+    assert main.update_idle_display(hardware.oled, reading, True, ctl, None) is None
+    assert submit(ctl, "not-yet", "gesture", {"name": "raise_hand"})["result"] == "busy"
+    hardware.pump(5)
+    assert ctl.lookup("cut")["reason"] == "audio_disconnected" and hardware.audio[-1].closed
+    assert submit(ctl, "resumed", "display", {"lines": ["Ready"]})["result"] == "done"
+    assert submit(ctl, "drained", "sound", {"name": "chime"})["result"] == "accepted"
+    for _ in range(200):
+        if ctl.active is None or ctl.active["phase"] == "drain":
+            break
+        hardware.pump(1)
+    assert ctl.active is not None and ctl.lookup("drained")["result"] == "accepted"
+    assert submit(ctl, "before-drain", "display", {"lines": ["blocked"]})["result"] == "busy"
+    hardware.pump(25)
+    assert ctl.lookup("drained")["result"] == "done" and hardware.audio[-1].closed
+    assert submit(ctl, "after-drain", "display", {"lines": ["Ready"]})["result"] == "done"
+    spans = sorted(hardware.intervals, key=lambda item: item[1])
+    assert {span[0] for span in spans} == {"OLED", "PWM", "I2S"}
+    assert all(a[2] <= b[1] for a, b in zip(spans, spans[1:]))
+    print(f"Firmware fixture intervals in virtual ms: {[(kind, a, b) for kind, _, _, a, b in spans]}")
+
+
+def test_audio_backpressure_and_uncertain_deinit_keep_all_outputs_excluded(hardware, monkeypatch):
+    ctl = hardware.controller
+    flags = [False]
+
+    class Poll:
+        def register(self, *args):
+            pass
+
+        def poll(self, timeout):
+            assert timeout == 0
+            return flags
+
+    monkeypatch.setattr(actuators, "poll", Poll)
+    flags.clear()
+    assert submit(ctl, "chime-paused", "sound", {"name": "chime"})["result"] == "accepted"
+    reading = hardware.connect(b"GET /reading HTTP/1.1\r\n\r\n")
+    hardware.pump(10)
+    assert reading.json()["status"] == "valid" and not hardware.audio[-1].data
+    assert submit(ctl, "display-blocked", "display", {"lines": ["blocked"]})["result"] == "busy"
+    flags.append(True)
+    audio = hardware.audio[-1]
+    original_write = audio.write
+
+    def partial_write(data):
+        return original_write(data[:len(data) // 2 // 4 * 4] if len(data) >= 8 else data)
+
+    def bad_deinit():
+        raise OSError("uncertain I2S state")
+
+    audio.write = partial_write
+    audio.deinit = bad_deinit
+    hardware.pump(500)
+    assert ctl.lookup("chime-paused")["written_bytes"] == actuators.SOUND_TOTAL
+    assert ctl.lookup("chime-paused")["reason"] == "driver_deinit_failed"
+    assert ctl.status()["output_fault"] and not ctl.outputs_idle()
+    assert submit(ctl, "err-display", "display", {"lines": ["blocked"]})["reason"] == "driver_state_unknown"
+    assert submit(ctl, "err-servo", "gesture", {"name": "raise_hand"})["reason"] == "driver_state_unknown"
+    assert ctl.start_audio("err-audio", 64, 30_000, hardware.now[0])["reason"] == "driver_state_unknown"
+    assert not audio.closed
+
 def test_board_chime_preserves_three_stereo_notes_and_fades(hardware):
     control = hardware.controller
     assert submit(control, "wave", "sound", {"name": "chime", "volume": .02})["result"] == "accepted"
@@ -533,3 +668,31 @@ def test_board_chime_preserves_three_stereo_notes_and_fades(hardware):
             fade = min(position, len(note) - 1 - position, 160) / 160
             ideal = int(32767 * .02 * fade * math.sin(2 * math.pi * frequency * position / actuators.RATE))
             assert left == right and abs(left - ideal) < 23
+
+
+def test_background_face_renders_only_in_idle_intervals_and_yields_to_every_output(hardware):
+    c = hardware.controller
+    frames = []
+    c.eyes = SimpleNamespace(start=lambda *_: None, step=lambda now: frames.append(now))
+    face = {"source": "perception", "background": True, "expression": "happy", "hold_s": 3}
+    assert submit(c, "face", "display", face)["result"] == "done"
+    assert frames == [0] and c.outputs_idle()
+    hardware.now[0] = 50
+    assert submit(c, "renew", "display", face)["result"] == "done"
+    assert frames == [0]
+    assert submit(c, "motor", "gesture", {"name": "raise_hand", "hold_s": 0})["result"] == "accepted"
+    assert submit(c, "face-busy", "display", face)["result"] == "busy"
+    hardware.pump(400)
+    assert c.lookup("motor")["result"] == "done" and frames == [0]
+    assert c.display_source == "perception"
+    assert submit(c, "notice", "display", {"lines": ["Break?"], "hold_s": 1})["result"] == "done"
+    assert submit(c, "face-waits", "display", face)["result"] == "busy"
+    assert hardware.lcd == ["Break?"]
+    assert c.start_audio("speech", 4, 3000, hardware.now[0])["result"] == "accepted"
+    hardware.pump(201)
+    assert frames == [0] and c.active["kind"] == "audio"
+    assert submit(c, "listen", "display", {"expression": "listening"})["result"] == "busy"
+    c.output_fault = True
+    c.active = None  # Unknown driver state holds the output gate.
+    c.step()
+    assert frames == [0] and c.display_source != "perception"

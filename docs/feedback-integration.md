@@ -14,9 +14,11 @@ Feather 采集真实 CO₂、温湿度和拍打事件，本机服务结合学习
 | 反馈与恢复 | `src/studymate/agent/service.py`、`service_store.py` | 接受／暂缓与具体建议关联；接受通风建议后跟踪有效读数并处理恢复提示。 |
 | 跨电脑接入 | `tools/perception_relay.py` | 认证转发状态摘要，保留采样时间和来源；拒绝过期或乱序输入，不转发原始画面。 |
 
-上述会话、模式、模型、语音、记忆和反馈代码已在原主干中。本次整理补充采集可靠性、显示仲裁、十二种表情的动作 API 支持和可选的跨电脑接入，不修改这些服务的标准策略。
+普通学习会话使用托管感知发布的状态选择 OLED 表情。日常服务和独立感知工具共用表情映射。
 
 ### 显示与机械参数
+
+主板在 `/status` 上报告 `background_expressions: true` 后，live 会话从最近 3 秒内的真实摄像头状态选择表情，经日常动作队列发送。状态稳定时每 5 秒续租；旧固件、离座、文件回放和过期数据均跳过自动表情。后台动画只在输出空闲时刷新，前台提醒、监听、PWM 运动和 I²S 播放优先。
 
 `source: "perception"` 的新有效显示请求续租 15 秒。新表情可替换正在播放的 AI 动画；提醒／监听结束后恢复租约内的最新表情。没有新请求则租约到期，环境页恢复。重复动作 ID 不续租；高优先级显示或运动／音频忙时返回 `busy / display_priority`，同时缓存新的 AI 表情。
 
@@ -68,7 +70,7 @@ environment_source = "device"
 - `tools/feather_display_files.py`：USB 备份、暂存编译与哈希校验、文件替换与失败回滚。需 pyserial，并显式提供端口。
 - `tools/check_oled_priority.py`：实板显示租约、抢占、恢复和采样连续性检查，会短时更改 OLED，不控制电机或声音。
 
-更新采集与显示四个文件时，在备份和部署中使用完全相同的文件列表；板端文件在两步之间变化会拒绝部署。
+首次安装或升级日常固件时，按[完整主板部署步骤](../firmware/README.md)一并更新 `action_http.py` 和驱动。以下命令用于已部署匹配版本的主板，单独维护采集与显示文件。备份和部署须使用相同的文件列表。
 
 ```sh
 uv run --with pyserial python tools/feather_display_files.py backup --port YOUR_PORT --files main.py scd4x.py actuators.py oled_eyes.py

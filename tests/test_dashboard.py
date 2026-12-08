@@ -227,8 +227,10 @@ def test_dashboard_health_actual_source_provenance_and_configured_staleness(tmp_
 def confirm_board_outputs(service, monkeypatch):
     def dispatch(decision_id, action, variant):
         plan = service.actions.plans("short_rest")[0]
-        request = service.actions.request("fixture-group", plan, decision_id)
+        group = service.db.execute("SELECT group_id FROM reminder_attempts WHERE decision_id=?", (decision_id,)).fetchone()
+        request = service.actions.request(group[0], plan, decision_id)
         service.actions.finish(request.action_id, "ok")
+        service.actions.settle_group(group[0], decision_id)
 
     monkeypatch.setattr(service.actions, "dispatch", dispatch)
 

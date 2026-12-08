@@ -60,7 +60,7 @@ def parser() -> argparse.ArgumentParser:
     simulate.add_argument("-o", "--output", type=Path, help="write JSONL to this path (default stdout)")
 
     serve = commands.add_parser("serve", help="run the loopback StudyMate service")
-    serve.add_argument("--mode", choices=("baseline", "live"), default="baseline")
+    serve.add_argument("--mode", choices=("baseline", "live"), help="override decision_mode from the service configuration")
     serve.add_argument("--fake", action="store_true", help="force the offline model")
     serve.add_argument("--no-perception", action="store_true", help="disable managed perception and personal input")
     devices = commands.add_parser("devices", help="work with local StudyMate boards")
