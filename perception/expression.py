@@ -51,11 +51,12 @@ class ExpressionDetector:
         self.candidate = None
         self.candidate_since = None
 
-    def unknown(self):
+    def unknown(self, reason=None):
         self.reset()
 
         return {
             "expression_valid": False,
+            "invalid_reason": reason,
             "raw_expression": "unknown",
             "facial_expression": "unknown",
             "robot_expression_hint": "neutral",
@@ -66,17 +67,17 @@ class ExpressionDetector:
 
         # Analyze only the verified session target.
         if identity["status"] != "matched":
-            return self.unknown()
+            return self.unknown("identity_not_matched")
 
         bbox = identity.get("target_bbox")
 
         if bbox is None:
-            return self.unknown()
+            return self.unknown("missing_face_bbox")
 
         x, y, w, h = bbox
 
-        if min(w, h) < 60:
-            return self.unknown()
+        if min(w, h) < 40:
+            return self.unknown("face_too_small")
 
         height, width = frame.shape[:2]
 
@@ -91,7 +92,7 @@ class ExpressionDetector:
         crop = frame[y1:y2, x1:x2]
 
         if crop.size == 0:
-            return self.unknown()
+            return self.unknown("empty_face_crop")
 
         rgb = cv2.cvtColor(
             crop, cv2.COLOR_BGR2RGB
@@ -109,7 +110,7 @@ class ExpressionDetector:
             len(result.face_landmarks) != 1
             or len(result.face_blendshapes) != 1
         ):
-            return self.unknown()
+            return self.unknown("missing_or_ambiguous_landmarks")
 
         # Check that the detected face is
         # spatially consistent with the target.
@@ -122,7 +123,7 @@ class ExpressionDetector:
             x <= nose_x <= x + w
             and y <= nose_y <= y + h
         ):
-            return self.unknown()
+            return self.unknown("landmarks_outside_target")
 
         blendshapes = {
             item.category_name: float(item.score)
@@ -140,7 +141,7 @@ class ExpressionDetector:
         if not all(
             name in blendshapes for name in required
         ):
-            return self.unknown()
+            return self.unknown("missing_blendshapes")
 
         smile = (
             blendshapes["mouthSmileLeft"]

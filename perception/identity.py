@@ -82,7 +82,7 @@ class TargetVerifier:
 
         face = faces[0]
 
-        if min(face[2], face[3]) < 80:
+        if min(face[2], face[3]) < 40:
             print("Move closer for enrollment.")
             return None
 

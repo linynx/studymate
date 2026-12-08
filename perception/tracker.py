@@ -14,7 +14,9 @@ from perception.camera import Camera
 from perception.classifier import ActivityClassifier
 from perception.computer_activity import ComputerActivityMonitor
 from perception.enrollment import DEFAULT_ENROLLMENT_PATH, EnrollmentControl, EnrollmentStore
-from perception.evaluate import EvaluationRecorder
+from perception.evaluate import (
+    EvaluationRecorder, PREP_SECONDS, SAMPLE_SECONDS, nonnegative_seconds, positive_seconds,
+)
 from perception.expression import ExpressionDetector
 from perception.identity import SFACE_MODEL_NAME, SFACE_MODEL_VERSION, TargetVerifier
 from perception.interface import STATE_PATH_ENV, StatePublisher
@@ -204,6 +206,9 @@ def parse_args(argv=None):
     parser.add_argument("--sources-config", type=Path, metavar="PATH", help="TOML video source configuration")
     parser.add_argument("--uncalibrated-fallback", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--uncalibrated-idle-seconds", type=float, default=DEFAULT_IDLE_SECONDS)
+    parser.add_argument("--eval-duration", type=positive_seconds, default=SAMPLE_SECONDS)
+    parser.add_argument("--eval-prep", type=nonnegative_seconds, default=PREP_SECONDS)
+    parser.add_argument("--eval-mode", choices=("activity", "expression"), default="activity")
     parser.add_argument(
         "--state-path", type=Path, metavar="PATH",
         help=f"snapshot path (default: ${STATE_PATH_ENV} or perception/state.json)",
@@ -269,7 +274,7 @@ def main(argv=None):
     tracker = TargetPoseTracker()
     extractor = FeatureExtractor()
     computer = None
-    recorder = EvaluationRecorder()
+    recorder = EvaluationRecorder(args.eval_mode, args.eval_duration, args.eval_prep)
     smoother = ActivitySmoother()
     publisher = StatePublisher(args.state_path)
     expression_detector = ExpressionDetector()
@@ -313,6 +318,8 @@ def main(argv=None):
 
         while True:
             if source_controls.process(reset_pipeline):
+                if recorder.trial_id is not None:
+                    recorder.finish(False, "source_changed", time.monotonic())
                 source_fields = describe_source()
                 last_print = float("-inf")
             frame = video.read()
@@ -323,6 +330,8 @@ def main(argv=None):
 
             if frame is None:
                 now = time.monotonic()
+                if recorder.trial_id is not None and video.offline_reason:
+                    recorder.finish(False, "camera_unavailable", now)
                 reason = video.offline_reason
                 if reason and (reason != last_offline or now - last_print >= 1):
                     publisher.publish_offline(
@@ -430,6 +439,7 @@ def main(argv=None):
             }
 
             now = time.monotonic()
+            recorder.finish_if_due(now)
 
             if now - last_print >= 1:
                 state = publisher.build_state(
@@ -451,11 +461,13 @@ def main(argv=None):
                 })
                 publisher.publish(state)
                 print(json.dumps(output))
-                if verifier.enrolled:
+                if verifier.enrolled and not replay:
                     recorder.record(
                         output=output,
+                        state=state,
                         vision_only=vision_prediction["activity"],
                         latency_ms=latency,
+                        now=now,
                     )
                 last_print = now
 
@@ -499,7 +511,8 @@ def main(argv=None):
                     f"Samples: {len(verifier.references)}",
                     "E: Enroll  R: Reset  Q: Quit",
                     recorder.status(),
-                    "1-6: Evaluate  0: Stop",
+                    "1-6: Evaluate  0: Stop" if args.eval_mode == "activity"
+                    else "1-4: Evaluate expressions  0: Stop",
                 ]
                 if video.source.kind == "file":
                     lines.insert(0, "REPLAY")
@@ -540,8 +553,8 @@ def main(argv=None):
                 reset_pipeline()
                 recorder.cancel()
 
-            elif key in range(ord("1"), ord("6") + 1):
-                if verifier.enrolled:
+            elif 0 <= key <= 255 and chr(key) in recorder.scenarios:
+                if verifier.enrolled and not replay:
                     recorder.start(chr(key))
 
             elif key == ord("0"):
@@ -553,6 +566,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if recorder.trial_id is not None:
+            recorder.finish(False, "session_ended", time.monotonic())
         if server is not None:
             server.close()
         publisher.close(**source_fields)

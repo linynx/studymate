@@ -47,14 +47,30 @@ FEATURE_NAMES = [
 ]
 
 
-def enroll_target(read, verifier):
+def read_calibration_frame(read, *, reconnect=False):
+    started = time.monotonic()
+    success, frame = read()
+    if success and frame is not None:
+        return frame, 0
+    if not reconnect:
+        raise RuntimeError("Camera unavailable")
+
+    print("Camera disconnected. Waiting for recovery...")
+    while time.monotonic() - started < 60:
+        if cv2.waitKey(1) & 0xFF == ord("q"):
+            raise KeyboardInterrupt
+        time.sleep(0.1)
+        success, frame = read()
+        if success and frame is not None:
+            return frame, time.monotonic() - started
+    raise RuntimeError("Camera unavailable for 60 seconds")
+
+
+def enroll_target(read, verifier, *, reconnect=False):
     print("Enroll your session target.")
 
     while True:
-        success, frame = read()
-
-        if not success:
-            raise RuntimeError("Camera unavailable")
+        frame, _ = read_calibration_frame(read, reconnect=reconnect)
 
         faces = verifier.detect_faces(frame)
 
@@ -115,6 +131,8 @@ def collect_stage(
     label,
     instruction,
     duration,
+    *,
+    reconnect=False,
 ):
     samples = []
     started_at = None
@@ -124,10 +142,14 @@ def collect_stage(
     extractor.reset()
 
     while True:
-        success, frame = read()
-
-        if not success:
-            raise RuntimeError("Camera unavailable")
+        frame, downtime = read_calibration_frame(read, reconnect=reconnect)
+        if downtime:
+            if started_at is not None:
+                started_at += downtime
+            if next_sample > 0:
+                next_sample += downtime
+            tracker.reset()
+            extractor.reset()
 
         selected, features = observe_frame(frame, detector, verifier, tracker, extractor)
 
@@ -399,11 +421,30 @@ def collect_interactive(source, detector, verifier, tracker, extractor):
     try:
         camera.open()
         read = paced_file_reader(camera) if source.kind == "file" else camera.read
-        enroll_target(read, verifier)
+        reconnect = source.kind == "http"
+        if reconnect:
+            enroll_target(read, verifier, reconnect=True)
+        else:
+            enroll_target(read, verifier)
         for label, instruction, duration in STAGES:
-            collected[label] = collect_stage(
-                read, detector, verifier, tracker, extractor, computer, label, instruction, duration,
-            )
+            if not reconnect:
+                collected[label] = collect_stage(
+                    read, detector, verifier, tracker, extractor, computer, label, instruction, duration,
+                )
+                continue
+            while True:
+                samples = collect_stage(
+                    read, detector, verifier, tracker, extractor, computer, label, instruction, 20,
+                    reconnect=True,
+                )
+                state = summarize_samples(samples)
+                issues = quality_failures_for_stage(label, state)
+                if not issues:
+                    collected[label] = samples
+                    break
+                for issue in issues:
+                    print(issue)
+                print("Press SPACE to repeat this stage or Q to quit.")
     except (OSError, RuntimeError, cv2.error) as error:
         raise RuntimeError(f"{label}: {error}") from error
     finally:
@@ -430,21 +471,30 @@ def make_profile(collected, source, *, from_manifest):
     }
 
 
-def quality_failures(profile):
+def quality_failures_for_stage(label, stage, *, minimum=10):
     warnings = []
-    for label in ("screen_reading", "screen_typing", "paper_study", "pause"):
-        stage = profile["stage_details"][label]
-        if stage["valid_pose_rate"] < 0.6:
-            warnings.append(f"{label}: valid_pose_rate {stage['valid_pose_rate']:.1%} is below 60%")
-        if stage["computer_valid_rate"] < 0.8:
-            warnings.append(f"{label}: computer_valid_rate {stage['computer_valid_rate']:.1%} is below 80%")
-
-    away = profile["states"]["away"]
-    if away["verified_rate"] > 0 or away["tracked_rate"] > 0:
+    if minimum and stage["sample_count"] < minimum:
+        warnings.append(f"{label}: too few samples ({stage['sample_count']} / {minimum})")
+    if label != "away" and stage["valid_pose_rate"] < 0.6:
+        warnings.append(f"{label}: valid_pose_rate {stage['valid_pose_rate']:.1%} is below 60%")
+    if (label != "away" or minimum) and stage["computer_valid_rate"] < 0.8:
+        warnings.append(f"{label}: computer_valid_rate {stage['computer_valid_rate']:.1%} is below 80%")
+    if label == "away" and (stage["verified_rate"] > 0 or stage["tracked_rate"] > 0):
         warnings.append(
-            f"away: target associated (verified_rate {away['verified_rate']:.1%}, tracked_rate {away['tracked_rate']:.1%})",
+            f"away: target associated (verified_rate {stage['verified_rate']:.1%}, tracked_rate {stage['tracked_rate']:.1%})",
         )
     return warnings
+
+
+def quality_failures(profile):
+    return [
+        issue
+        for label in ("screen_reading", "screen_typing", "paper_study", "pause", "away")
+        for issue in quality_failures_for_stage(
+            label, profile["states"]["away"] if label == "away" else profile["stage_details"][label],
+            minimum=0,
+        )
+    ]
 
 
 def main(argv=None):
