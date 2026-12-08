@@ -12,6 +12,7 @@ SESSION = "SessionEvent"
 SUGGESTION = "SuggestionRecorded"
 FEEDBACK = "FeedbackRecorded"
 PROBE = "ProbeAnswered"
+SUGGESTION_DELIVERED = "SuggestionDelivered"
 AUTO_AWAY = "auto_away"
 
 COMMON_FIELDS = {"type", "event_id", "source", "ts_ms", "data_origin"}

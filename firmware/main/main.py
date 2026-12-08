@@ -69,6 +69,19 @@ def display(oled, readings, connected):
     oled.show()
 
 
+def update_idle_display(oled, readings, connected, actions, shown):
+    if actions.display_until is not None or actions.listening_shown:
+        return None
+    state = (readings.seq, connected)
+    if oled is not None and state != shown and actions.outputs_idle():
+        try:
+            display(oled, readings, connected)
+        except OSError:
+            actions.device.last_error = "oled_write_failed"
+        return state
+    return shown
+
+
 def run():
     device = Device(DEVICE, HOSTNAME, PORT)
     # Start WLAN with as little allocated as possible on the Feather.
@@ -103,15 +116,7 @@ def run():
         readings.step()
         accelerometer.step(device.uptime_ms, actions.tap_suppressed())
         actions.step()
-        state = (readings.seq, connected)
-        if actions.display_until is not None or actions.listening_shown:
-            shown = None
-        elif oled is not None and state != shown:
-            try:
-                display(oled, readings, connected)
-            except OSError:
-                device.last_error = "oled_write_failed"
-            shown = state
+        shown = update_idle_display(oled, readings, connected, actions, shown)
         http.step(connected)
         if http.requests or actions.active is not None:
             delay = 5

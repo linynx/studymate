@@ -1,4 +1,7 @@
 perception_managed = true
+perception_source = "camera:0"
+decision_mode = "live"
+energy_check_timing = "first_pause"
 environment_source = "device"
 voice_enabled = true
 voice_input = "board"
@@ -20,3 +23,6 @@ voice_conversation_tail_ms = 200
 voice_provider = "voicestudio"
 voice_name = "雷塞"
 voice_wake = "none"
+
+[agent.probes]
+count = 0

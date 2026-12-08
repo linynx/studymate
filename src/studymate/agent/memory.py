@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from .config import Config, STATES, milliseconds
 from .events import AUTO_AWAY, ENV, FEEDBACK, MAX_TS_MS, PERCEPTION, PERSON, PROBE, SESSION, SUGGESTION, next_phase, number
+from .events import SUGGESTION_DELIVERED
 from .exploration import EXPLORATION
 
 LabelCalibrator = Callable[[str, dict[str, float]], str]
@@ -25,6 +26,7 @@ class Session:
     goal_seen: bool = False
     pending_suggestion: bool = False
     pause_seen: bool = False
+    engaged_seen: bool = False
     pause_suggested: bool = False
     last_pause_conclusion: tuple[str, str | None, str | None, str, str | None, str | None] | None = None
     deferred_states: set[str] = field(default_factory=set)
@@ -78,20 +80,24 @@ class Memory:
         elif kind == SESSION:
             self.apply_session(event, at_ms)
         elif kind == PROBE:
-            if event.get("energy") is not None and (
+            if (not event.get("session_scoped") or (self.session and event["session_id"] == self.session.id)) and (
+                event.get("energy") is not None
+            ) and (
                 self.energy_answered_ms is None or event["ts_ms"] >= self.energy_answered_ms
             ):
                 self.recent_energy = event["energy"]
                 self.energy_answered_ms = event["ts_ms"]
         elif self.session is not None and event["session_id"] == self.session.id:
             session = self.session
-            if kind == SUGGESTION:
-                if self.state == "pause":
+            if kind in (SUGGESTION, SUGGESTION_DELIVERED):
+                if self.state == "pause" and (
+                    "pause_ms" not in event or event["pause_ms"] == self.transitions[-1][0]
+                ):
                     session.pause_suggested = True
                 if event["mode"] == "live":
                     session.emitted += 1
                     session.exploration_count += event.get("action") == EXPLORATION
-                    session.last_live_ms = at_ms
+                    session.last_live_ms = event["ts_ms"] if kind == SUGGESTION_DELIVERED else at_ms
                     session.live_selfcheck |= event.get("action") == "selfcheck"
                 else:
                     session.shadow_suggestions += 1
@@ -252,6 +258,8 @@ class Memory:
         duration = self.reported_duration()
         if duration is not None:
             self.state_since = max(0, self.person["ts_ms"] - milliseconds(duration))
+        if session is not None and session.phase == "active" and self.state == "engaged":
+            session.engaged_seen = True
         return changed
 
     def automatic_break_events(self, at_ms: int) -> list[tuple[str, int]]:

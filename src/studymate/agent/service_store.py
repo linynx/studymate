@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from .action_types import ACTION_TIMEOUT_MS, OUTPUT_FIELDS
 from .adapter_store import SCHEMA as ADAPTER_SCHEMA
-from .events import PERCEPTION, SESSION, next_phase
+from .events import PERCEPTION, SESSION, SUGGESTION_DELIVERED, next_phase
 from .service_types import EventOrder, InputEventPage, InputEventRecord, StreamEvent
 from .storage import Store, encode
 
@@ -86,11 +86,35 @@ CREATE TABLE IF NOT EXISTS hardware_action_outputs (
     PRIMARY KEY(group_id,kind)
 );
 CREATE INDEX IF NOT EXISTS hardware_action_outputs_decision ON hardware_action_outputs(decision_id);
+CREATE TABLE IF NOT EXISTS reminder_attempts (
+    decision_id TEXT PRIMARY KEY REFERENCES decisions(decision_id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL UNIQUE,
+    name TEXT,
+    plans TEXT NOT NULL,
+    pause_ms INTEGER NOT NULL,
+    expires_ms INTEGER NOT NULL,
+    claimed_ms INTEGER,
+    settled_ms INTEGER,
+    retry_after_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS reminder_attempts_session ON reminder_attempts(session_id, settled_ms, retry_after_ms);
+CREATE TABLE IF NOT EXISTS board_action_inflight (
+    url TEXT PRIMARY KEY,
+    action_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    expected_bytes INTEGER
+);
 CREATE TABLE IF NOT EXISTS ventilation_followups (
     decision_id TEXT PRIMARY KEY REFERENCES decisions(decision_id) ON DELETE CASCADE,
     accepted_ms INTEGER NOT NULL,
     baseline_ppm REAL,
-    recovered_ms INTEGER
+    recovered_ms INTEGER,
+    recovered_ppm REAL,
+    notified_ms INTEGER,
+    notification_group_id TEXT,
+    notification_attempts INTEGER NOT NULL DEFAULT 0,
+    notification_retry_ms INTEGER
 );
 CREATE TRIGGER IF NOT EXISTS ventilation_accepted AFTER INSERT ON feedback WHEN NEW.response='accept' BEGIN
     INSERT OR IGNORE INTO ventilation_followups(decision_id,accepted_ms,baseline_ppm)
@@ -264,6 +288,17 @@ class ServiceStore(Store):
                 columns = {row["name"] for row in self.db.execute("PRAGMA table_info(hardware_actions)")}
                 if "request_id" not in columns:
                     self.db.execute("ALTER TABLE hardware_actions ADD COLUMN request_id TEXT")
+                for table, fields in {
+                    "ventilation_followups": {
+                        "recovered_ppm": "REAL", "notified_ms": "INTEGER", "notification_group_id": "TEXT",
+                        "notification_attempts": "INTEGER NOT NULL DEFAULT 0", "notification_retry_ms": "INTEGER",
+                    },
+                    "probes": {"expires_ms": "INTEGER", "interaction_mode": "TEXT"},
+                }.items():
+                    known = {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}
+                    for name, sql_type in fields.items():
+                        if name not in known:
+                            self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
                 columns = {row["name"] for row in self.db.execute("PRAGMA table_info(chat_turns)")}
                 if "source" not in columns:
                     self.db.execute("ALTER TABLE chat_turns ADD COLUMN source TEXT NOT NULL DEFAULT 'text'")
@@ -289,9 +324,38 @@ class ServiceStore(Store):
             self.live_transcripts = []
             self.streams_closing = False
             self.backfill_sessions()
+            self.backfill_reminder_deliveries()
         except BaseException:
             self.db.close()
             raise
+
+    def record_reminder_delivery(self, decision, now, *, pause_ms=None, legacy=False):
+        cursor = self.db.execute("SELECT at_ms FROM runtime_cursor WHERE singleton=1").fetchone()
+        event = self.internal_event(
+            SUGGESTION_DELIVERED, f"delivered:{decision['decision_id']}", decision["session_id"], now,
+            mode="live", action=decision["action"], decision_id=decision["decision_id"],
+            **({} if legacy else {"pause_ms": pause_ms}),
+        )
+        applied = now if legacy and cursor is not None and now <= cursor[0] else None
+        if self.insert_event(event, internal=True, applied_ms=applied, received_ms=now):
+            seq = self.db.execute(
+                "SELECT seq FROM events WHERE internal=1 AND event_id=?", (event["event_id"],),
+            ).fetchone()[0]
+            self.link_event(seq, decision["session_id"])
+
+    def backfill_reminder_deliveries(self):
+        # Old builds wrote an attempt event as well as an actual output. Retain their
+        # published records and reconstruct live memory at the old receipt time.
+        with self.transaction():
+            rows = self.db.execute(
+                "SELECT d.decision_id,d.session_id,d.action,MAX(d.ts_ms,o.ts_ms) AS delivered_ms "
+                "FROM decisions d JOIN outputs o ON o.output_id=d.decision_id "
+                "WHERE d.mode='live' AND o.channel='main_board' AND NOT EXISTS "
+                "(SELECT 1 FROM events e WHERE e.internal=1 AND e.event_id='delivered:'||d.decision_id) "
+                "AND NOT EXISTS (SELECT 1 FROM reminder_attempts a WHERE a.decision_id=d.decision_id)"
+            ).fetchall()
+            for row in rows:
+                self.record_reminder_delivery(row, row["delivered_ms"], legacy=True)
 
     def backfill_sessions(self) -> None:
         """Associate rows written by older runtimes using their effective ordering."""
@@ -471,6 +535,8 @@ class ServiceStore(Store):
             elif kind == "decision":
                 for field in OUTPUT_FIELDS:
                     data.setdefault(field, [])
+                for field in ("emitted_ms", "ventilation_recovered_ms", "ventilation_recovered_ppm", "ventilation_notified_ms"):
+                    data.setdefault(field, None)
                 data.setdefault("interaction_mode", None)
                 data.setdefault("feedback_source", "panel" if data.get("feedback") else None)
                 data.setdefault("feedback_word_count", None)

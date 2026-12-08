@@ -67,12 +67,15 @@ def decision_row(row) -> dict:
 
 
 DECISION_QUERY = (
-    "SELECT d.*,o.output_id IS NOT NULL AS emitted,f.response AS feedback,f.ts_ms AS feedback_ts_ms,f.source AS feedback_source,"
+    "SELECT d.*,o.output_id IS NOT NULL AS emitted,o.ts_ms AS emitted_ms,"
+    "v.recovered_ms AS ventilation_recovered_ms,v.recovered_ppm AS ventilation_recovered_ppm,"
+    "v.notified_ms AS ventilation_notified_ms,f.response AS feedback,f.ts_ms AS feedback_ts_ms,f.source AS feedback_source,"
     "f.word_count AS feedback_word_count,f.speech_ms AS feedback_speech_ms,f.exploration_choice,"
     f"(SELECT json_group_array({ACTION_JSON}) FROM "
     f"(SELECT {ACTION_FIELDS} FROM hardware_actions WHERE decision_id=d.decision_id ORDER BY seq)) AS actions,"
     f"{output_columns('decision_id=d.decision_id')} "
     "FROM decisions d LEFT JOIN outputs o ON o.output_id=d.decision_id "
+    "LEFT JOIN ventilation_followups v ON v.decision_id=d.decision_id "
     "LEFT JOIN feedback f ON f.decision_id=d.decision_id AND f.response IN ('accept','wait')"
 )
 

@@ -2,7 +2,13 @@
 
 import math
 import struct
+import sys
 import time
+
+if sys.implementation.name == "micropython":
+    from select import POLLOUT, poll
+else:
+    POLLOUT, poll = None, None
 
 try:
     import micropython
@@ -26,6 +32,7 @@ CHUNK_BYTES = 1024
 I2S_BUFFER_BYTES = 4096
 I2S_TAIL_BYTES = 8192
 I2S_TAIL_MS = 100
+AUDIO_DEADLINE_MS = 15_000
 CHIME_FREQUENCIES = (523, 659, 784)
 CHIME_STEPS = tuple(round(frequency * (1 << 24) / RATE) for frequency in CHIME_FREQUENCIES)
 TONE_FRAMES = RATE * 3 // 10
@@ -126,15 +133,23 @@ class Actions:
         self.eyes = None
         self.listening = self.listening_shown = False
         self.servo = self.audio = None
+        self.audio_poll = None
+        self.output_fault = False
         self.servo_tap_guard_until = None
         self.before_motion = before_motion
         for name, construct in (("servo", self.open_servo), ("speaker", self.open_audio)):
             try:
                 driver = construct()
-                driver.deinit()
-                self.ready[name] = True
             except DRIVER_ERRORS:
                 self.init_errors[name] = name + "_init_failed"
+                continue
+            try:
+                driver.deinit()
+            except DRIVER_ERRORS:
+                self.output_fault = True
+                self.init_errors[name] = "driver_deinit_failed"
+                break
+            self.ready[name] = True
 
     def open_servo(self):
         if self.pwm is None:
@@ -164,7 +179,11 @@ class Actions:
             "uptime_ms": self.device.uptime_ms,
             "last_action": self.last_action,
             "actuators": actuators,
+            "output_fault": self.output_fault,
         }
+
+    def outputs_idle(self):
+        return self.active is None and not self.output_fault
 
     def lookup(self, action_id):
         if self.active is not None and self.active["id"] == action_id:
@@ -189,7 +208,7 @@ class Actions:
             self.last[name] = receipt
         return receipt
 
-    def validate_start(self, action_id, kind, expires_ms, received, *, allow_busy=False):
+    def validate_start(self, action_id, kind, expires_ms, received):
         previous = self.lookup(action_id)
         if previous is not None:
             return previous
@@ -197,7 +216,9 @@ class Actions:
             return self.finish(action_id, kind, "error", "invalid_expires_ms")
         if expires_ms <= time.ticks_diff(time.ticks_ms(), received):
             return self.finish(action_id, kind, "expired", "expired")
-        if self.active is not None and not allow_busy:
+        if self.output_fault:
+            return self.finish(action_id, kind, "error", "driver_state_unknown")
+        if self.active is not None:
             return self.finish(action_id, kind, "busy", "busy")
         return None
 
@@ -206,7 +227,7 @@ class Actions:
             kind == "display" and isinstance(params, dict) and params.get("expression") == "listening"
             and "lines" not in params and params.get("hold_s") in (None, 0)
         )
-        previous = self.validate_start(action_id, kind, expires_ms, received, allow_busy=listening)
+        previous = self.validate_start(action_id, kind, expires_ms, received)
         if previous is not None:
             return previous
         try:
@@ -260,9 +281,13 @@ class Actions:
         return self.receipt(action_id, kind, "accepted")
 
     def audio_action(self, action_id, kind, volume=0):
+        if poll is not None:
+            self.audio_poll = poll()
+            self.audio_poll.register(self.audio, POLLOUT)
         return {
             "id": action_id, "kind": kind, "phase": "play", "written": 0, "amplitude": int(32767 * volume),
             "buffer": bytearray(CHUNK_BYTES), "tail": I2S_TAIL_BYTES,
+            "deadline": time.ticks_add(time.ticks_ms(), AUDIO_DEADLINE_MS),
         }
 
     def tap_suppressed(self):
@@ -287,6 +312,8 @@ class Actions:
         self.oled.show()
 
     def update_listening(self):
+        if not self.outputs_idle():
+            return
         if self.display_until is None and self.listening and not self.listening_shown:
             self.draw_display("listening", ())
             self.listening_shown = True
@@ -315,23 +342,25 @@ class Actions:
         self.servo.duty_u16(round(pulse_ns * 65535 / SERVO_PERIOD_NS))
 
     def close_drivers(self):
-        # Always clear references even if an unplugged or failed driver rejects deinit.
-        ok = True
-        for driver in (self.servo, self.audio):
+        self.audio_poll = None
+        for name in ("servo", "audio"):
+            driver = getattr(self, name)
             if driver is not None:
                 try:
                     driver.deinit()
                 except DRIVER_ERRORS:
-                    ok = False
-        if self.servo is not None:
-            self.servo_tap_guard_until = time.ticks_add(time.ticks_ms(), SERVO_TAP_GUARD_MS)
-        self.servo = self.audio = None
-        return ok
+                    self.output_fault = True
+                    self.device.last_error = "driver_deinit_failed"
+                    continue
+                if name == "servo":
+                    self.servo_tap_guard_until = time.ticks_add(time.ticks_ms(), SERVO_TAP_GUARD_MS)
+                setattr(self, name, None)
+        return not self.output_fault
 
     def complete(self, reason=None):
         action = self.active
         self.active = None
-        if not self.close_drivers() and reason is None:
+        if not self.close_drivers():
             reason = "driver_deinit_failed"
         return self.finish(
             action["id"], action["kind"], "error" if reason else "done", reason, action.get("written"),
@@ -339,19 +368,30 @@ class Actions:
 
     def feed_audio(self, data, *, final):
         active = self.active
+        if active is None or active["kind"] != "audio":
+            return 0, None
         try:
-            self.write_audio(active, data)
+            count = self.write_audio(data)
+            active["written"] += count
         except DRIVER_ERRORS:
-            return self.complete("speaker_write_failed")
-        if final:
+            return 0, self.complete("speaker_write_failed")
+        if final and count == len(data):
             active["phase"] = "tail"
-        return None
+        return count, None
 
-    def write_audio(self, active, data):
+    def audio_ready(self):
+        # Poll changes machine.I2S to nonblocking stream mode on ESP32.
+        return self.audio_poll is None or bool(self.audio_poll.poll(0))
+
+    def write_audio(self, data):
+        if not self.audio_ready():
+            return 0
         count = self.audio.write(data)
-        active["written"] += count
-        if count != len(data):
+        if count is None and self.audio_poll is not None:
+            return 0
+        if count is None or not 0 <= count <= len(data) or count % 4:
             raise OSError("short I2S write")
+        return count
 
     def chime_chunk(self, active):
         data = active["buffer"]
@@ -363,9 +403,10 @@ class Actions:
             count = min(frames - offset, TONE_FRAMES - position)
             write_chime_frames(data, CHIME_WAVE, offset, position, count, CHIME_STEPS[tone], active["amplitude"])
             offset += count
-        self.write_audio(active, memoryview(data)[:frames * 4])
+        active["written"] += self.write_audio(memoryview(data)[:frames * 4])
         if active["written"] == SOUND_TOTAL:
-            active["buffer"] = bytearray(CHUNK_BYTES)
+            for index in range(CHUNK_BYTES):
+                data[index] = 0
             active["phase"] = "tail"
 
     def step(self):
@@ -398,20 +439,20 @@ class Actions:
                 if phase == "raise":
                     self.set_servo(RAISED_NS)
                     active["phase"] = "hold"
-                    active["due"] = time.ticks_add(now, active["hold_ms"])
+                    active["due"] = time.ticks_add(now, max(active["hold_ms"], SERVO_SETTLE_MS))
                 elif phase == "hold":
                     self.set_servo(REST_NS)
                     active["phase"] = "return"
                     active["due"] = time.ticks_add(now, SERVO_SETTLE_MS)
                 else:
                     self.complete()
-            elif kind == "sound" and phase == "play":
+            elif time.ticks_diff(now, active["deadline"]) >= 0:
+                self.complete("audio_timeout")
+            elif kind == "sound" and phase == "play" and self.audio_ready():
                 self.chime_chunk(active)
             elif phase == "tail":
                 chunk = min(active["tail"], CHUNK_BYTES)
-                if self.audio.write(memoryview(active["buffer"])[:chunk]) != chunk:
-                    raise OSError("short I2S write")
-                active["tail"] -= chunk
+                active["tail"] -= self.write_audio(memoryview(active["buffer"])[:chunk])
                 if active["tail"] == 0:
                     active["phase"] = "drain"
                     active["due"] = time.ticks_add(time.ticks_ms(), I2S_TAIL_MS)

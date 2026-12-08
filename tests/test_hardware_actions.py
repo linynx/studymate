@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from threading import Thread
+from threading import Event, Thread
 import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -28,13 +28,15 @@ NOW = 1_800_000_000_000
 def main_board(monkeypatch):
     monkeypatch.setattr(devices.Devices, "begin", lambda self: None)
     monkeypatch.setattr(actions, "POLL_SECONDS", 0.005)
-    posts, polls, receipts, overrides = [], [], {}, {}
+    posts, polls, receipts, overrides, gates, intervals, delays = [], [], {}, {}, {}, [], {}
     taps = SimpleNamespace(boot_id="0123456789abcdef", board_ms=500, events=[], polls=[])
     status = {
         "device": "main", "fw_version": "1.0.0", "boot_id": "fixture", "uptime_s": 80,
         "rssi_dbm": -40, "free_mem": 100000, "wifi_reconnects": 0, "last_error": None,
         "actuators": {name: {"initialized": True, "busy": False} for name in ("oled", "servo", "speaker")},
     }
+    reading = {"boot_id": "fixture", "seq": 0, "age_ms": 0, "status": "valid",
+               "co2_ppm": 700, "temperature_c": 22, "humidity_pct": 42}
 
     class Board(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -53,6 +55,8 @@ def main_board(monkeypatch):
         def do_GET(self):
             if self.path == "/status":
                 self.reply(status)
+            elif self.path == "/reading":
+                self.reply(reading)
             elif self.path.startswith("/taps?"):
                 if self.headers.get("X-StudyMate-Token") != TOKEN:
                     self.reply({"error": "unauthorized"}, 401)
@@ -66,7 +70,10 @@ def main_board(monkeypatch):
             else:
                 action_id = self.path.rsplit("/", 1)[-1]
                 polls.append(action_id)
-                self.reply(receipts[action_id])
+                if action_id in receipts:
+                    self.reply(receipts[action_id])
+                else:
+                    self.reply({"error": "unknown_action"}, 404)
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -81,14 +88,28 @@ def main_board(monkeypatch):
                 request = json.loads(body)
                 action_id, kind, params, expiry = (request[key] for key in ("id", "kind", "params", "expires_ms"))
             posts.append((action_id, kind, params, expiry))
+            if expiry == 0:
+                receipt = receipts.setdefault(action_id, {"id": action_id, "kind": kind, "result": "expired"})
+                self.reply(receipt)
+                return
             outcome = overrides.get(kind)
+            started_ns = time.monotonic_ns()
+            if kind in delays:
+                time.sleep(delays[kind])
             if outcome == "timeout":
                 time.sleep(0.20)
             final = {"id": action_id, "kind": kind, "result": outcome if outcome in {"busy", "expired", "error"} else "done"}
             if kind == "audio":
                 final["written_bytes"] = len(body)
+            gate = gates.get(kind)
+            if gate is not None:
+                receipts[action_id] = dict(final, result="accepted")
+                self.reply(receipts[action_id])
+                gate.wait(3)
+            intervals.append((kind, started_ns, time.monotonic_ns()))
             receipts[action_id] = final
-            self.reply(dict(final, result="accepted") if kind == "gesture" and outcome is None else final)
+            if gate is None:
+                self.reply(dict(final, result="accepted") if kind == "gesture" and outcome is None else final)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Board) as server:
         server.audio_payloads = []
@@ -98,7 +119,7 @@ def main_board(monkeypatch):
             yield SimpleNamespace(
                 url=f"http://127.0.0.1:{server.server_port}", posts=posts, polls=polls,
                 status=status, overrides=overrides, audio_payloads=server.audio_payloads,
-                taps=taps,
+                taps=taps, gates=gates, intervals=intervals, receipts=receipts, reading=reading, delays=delays,
             )
         finally:
             server.shutdown()
@@ -335,7 +356,7 @@ def test_startup_materializes_suppressed_groups_from_existing_output_audit(tmp_p
 @pytest.mark.parametrize(("outcome", "results", "emitted"), [
     ("busy", ["failed", "ok", "ok"], True),
     ("expired", ["failed", "ok", "ok"], True),
-    ("timeout", ["timeout", "ok", "ok"], True),
+    ("timeout", ["timeout", "failed", "failed"], False),
     ("partial", ["ok", "failed", "ok"], True),
     ("offline", ["failed", "failed", "failed"], False),
     ("baseline", [], False),
@@ -356,7 +377,10 @@ def test_no_retry_and_truthful_emission(main_board, monkeypatch, outcome, result
             decision = await trigger_short_rest(client, service, clock)
             assert decision.emitted == emitted and [item.result for item in decision.actions] == results
             posted = [post[1] for post in main_board.posts]
-            assert posted == ([] if outcome in ("baseline", "offline") else ["display", "gesture", "sound"])
+            expected_posts = [] if outcome in ("baseline", "offline") else (
+                ["display"] if outcome == "timeout" else ["display", "gesture", "sound"]
+            )
+            assert posted == expected_posts
             assert decision.delivered_outputs == posted
             if outcome in ("busy", "expired", "timeout"):
                 assert decision.actions[0].error == outcome
@@ -792,5 +816,80 @@ def test_ventilation_reminder_reads_its_decision_and_keeps_every_audited_channel
             assert filled[0].params.get("expression") == plans[0].params.get("expression")
             assert filled[-1].kind == "voice" and filled[-1].synthesize
             assert service.actions.decision_plans("ventilate", plans, SimpleNamespace(snapshot={})) == plans
+
+    asyncio.run(run())
+
+
+def test_output_gate_across_groups_streams_and_cancel_restart(main_board, tmp_path):
+    async def run():
+        db = tmp_path / "output-gate.sqlite"
+        main_board.delays.update(display=0.015, sound=0.025, audio=0.03)
+        release = main_board.gates["gesture"] = Event()
+        try:
+            async with action_api(main_board, db=db) as (_, service, _, wire):
+                actions = service.actions
+                display, gesture, sound = actions.plans("short_rest")
+                sequence = actions.start_task(actions.run_group("initial", [display, gesture, sound]))
+                async with asyncio.timeout(2):
+                    while not any(row[1] == "gesture" for row in main_board.posts):
+                        await asyncio.sleep(0.005)
+                # The board has accepted PWM and still owns the physical interval.
+                gesture_id = main_board.posts[-1][0]
+                started = time.monotonic_ns()
+                assert (await wire.get(f"{main_board.url}/status")).is_success
+                status_ms = (time.monotonic_ns() - started) / 1_000_000
+                sequence.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await sequence
+                assert actions.record(gesture_id).error == "interrupted"
+                await asyncio.sleep(0)
+                assert [row[1] for row in main_board.posts] == ["display", "gesture"]
+            async with action_api(main_board, db=db, voice=True) as (_, service, _, wire):
+                actions = service.actions
+                display = actions.display(["queued"])
+                sound = actions.plans("short_rest", target="speaker")[0]
+                audio = actions.voice("fixture PCM")
+                blocked = await actions.run_group("while-uncertain", [display, sound])
+                assert [item.error for item in blocked] == ["board_state_unknown", "board_state_unknown"]
+                assert len(main_board.posts) == 2 and actions.record(gesture_id).error == "interrupted"
+                release.set()
+                async with asyncio.timeout(2):
+                    while main_board.receipts[gesture_id]["result"] == "accepted":
+                        await asyncio.sleep(0.005)
+                await actions.poll_board(main_board.url)
+                assert actions.record(gesture_id).result == "ok"
+                first, second, stream = await asyncio.gather(
+                    actions.run_group("other-group", [display, sound]),
+                    actions.run_group("next-group", [display]),
+                    actions.send(wire, "direct-audio", audio, voice_pcm=b"\x00" * 640),
+                )
+                assert all(row.result == "ok" for row in [*first, *second]) and stream[0] == "ok"
+                kinds = {"display": "OLED", "gesture": "PWM", "sound": "I2S", "audio": "I2S"}
+                spans = [(kinds[kind], start, end) for kind, start, end in sorted(main_board.intervals, key=lambda i: i[1])]
+                assert {kind for kind, *_ in spans} == {"OLED", "PWM", "I2S"}
+                assert all(a[2] <= b[1] for a, b in zip(spans, spans[1:]))
+                first_ns = spans[0][1]
+                print(f"Host fixture intervals relative ms: {[(kind, round((a-first_ns)/1e6, 2), round((b-first_ns)/1e6, 2)) for kind, a, b in spans]}")
+                print(f"Loopback /status while PWM was held: {status_ms:.2f} ms")
+        finally:
+            release.set()
+
+    asyncio.run(run())
+
+
+def test_missing_board_action_uses_zero_expiry_fence_before_resuming(main_board):
+    main_board.status["output_fault"] = False
+
+    async def run():
+        async with action_api(main_board) as (_, service, _, _):
+            service.db.execute(
+                "INSERT INTO board_action_inflight(url,action_id,kind) VALUES(?,?,?)",
+                (main_board.url, "lost-before-send", "display"),
+            )
+            result, = await service.actions.run_group("new", [service.actions.display(["Ready"])])
+            assert result.result == "ok"
+            assert main_board.posts[0] == ("lost-before-send", "display", {}, 0)
+            assert [span[0] for span in main_board.intervals] == ["display"]
+            assert service.db.execute("SELECT COUNT(*) FROM board_action_inflight").fetchone()[0] == 0
 
     asyncio.run(run())

@@ -42,6 +42,8 @@ uvx mpremote connect "$MAIN_USB" fs cp firmware/shared/device_http.py firmware/m
 - `GET /action/<id>` 返回 `accepted`、`done`、`busy`、`expired` 或 `error`。忙时不排队。当前开机最近 32 个已结束的 ID 和正在执行的 ID 会去重，GET 读取结果不需要令牌。动作 POST 的业务结果使用 HTTP 200，协议错误使用 HTTP 400。
 - `/status` 附带 `last_action` 和 `actuators`。动作回执的 `completed_ms` 是板端开机后的毫秒数，`reason` 给出错误码。初始化状态表示板端驱动已启动。
 
+主板一次只驱动播放器、舵机和 OLED 中的一项。静态画面保留时，其他设备仍可执行动作。读数页和监听图标只在输出空闲时写屏。PWM 回位并关闭、I²S 排空并关闭后才返回成功。驱动关闭失败会设置 `/status.output_fault`，板端继续提供传感器和状态读取，重启前拒绝新的物理输出。对未知动作 ID 发送同类动作和零有效期可登记一个 `expired` 回执。已知 ID 始终返回原状态，这让主机可以处理遗失的请求或应答。
+
 ## 主板 OLED 表情
 
 从仓库根目录部署。沿用上文设置的 `MAIN_USB`，并先备份主板现有文件。表情使用 [MicroPython RoboEyes（GPL‑3.0）](https://github.com/mchobby/micropython-roboeyes/tree/f3e609f8a1f5dcb8d2b4c86860246edf795edb39) 和 [FBGFX 的 `fbutil.py`](https://github.com/mchobby/esp8266-upy/blob/503a3502515821e9531d8ae05dbe752b339c22a1/FBGFX/lib/fbutil.py)。

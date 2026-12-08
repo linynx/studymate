@@ -70,6 +70,7 @@ export interface Snapshot {
   profile_version: string | null;
   state: StateValues;
   pending_probes: string[];
+  energy_probe_id?: string | null;
   slots: Record<string, SlotHealth>;
 }
 

@@ -355,7 +355,10 @@ class Voice:
 
     def pending(self, decision_id):
         decision = self.service.decision(decision_id)
-        return decision is not None and not decision.feedback_answered
+        return (
+            decision is not None and decision.emitted and decision.session_id == self.service.session_id
+            and not decision.feedback_answered
+        )
 
     def offer(self, decision_id, name, receipts):
         if (self.closing or self.settings.voice_input == "none" or not self.source or not self.recognizer

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import SecretStr, ValidationError
 
 from .action_types import InteractionMode, InteractionModeSource
-from .actions import Actions
+from .actions import Actions, FOLLOWUP_LIFETIME_MS
 from .camera_relay import CameraRelay, local_camera_url
 from .chat import Chat, DialogueUnavailable
 from .clock import unix_ms
@@ -21,6 +21,7 @@ from .adapter_store import AdapterStore, local_hour
 from .decision_model import card_encoding, load_decision_model
 from .device_find import local_config, local_urls
 from .devices import Devices
+from .energy_check import EnergyCheck
 from .events import ENV, PERCEPTION, PERCEPTION_SOURCE, PERSON, SESSION, is_replay_signal, validate_event
 from .exploration import EXPLORATION, QUESTION, eligible
 from .fast_decisions import DecisionEngine, FAST_TICK_MS, MIN_PAUSE_MS, SUGGESTION_ACTIONS
@@ -127,6 +128,7 @@ class ServiceAgent(Agent):
         current = self.memory.session
         if prior is None and current is not None:
             self.service.register_session(current.id, at_ms)
+            self.service.energy_check.schedule(current.id)
 
     def evaluate(self, at_ms, result, stored_breaks=()):
         if result is not None and not self.service.person_available(self.memory.person):
@@ -184,6 +186,18 @@ class ServiceAgent(Agent):
             and decision.variant == "ventilate"
         ):
             decision = Decision("silent", None, None, "环境读数缺失，暂停通风建议", "environment_missing")
+        if self.mode == "live" and decision.action in SUGGESTION_ACTIONS:
+            blocker = self.service.energy_check.blocking(at_ms)
+            if not blocker:
+                pending, retry_at = self.db.execute(
+                    "SELECT COUNT(*) FILTER (WHERE settled_ms IS NULL),MAX(retry_after_ms) "
+                    "FROM reminder_attempts WHERE session_id=? AND (settled_ms IS NULL OR retry_after_ms>?)",
+                    (self.memory.session.id, at_ms),
+                ).fetchone()
+                blocker = "output_pending" if pending else "board_retry" if retry_at else None
+            if blocker:
+                metadata["hard_rule"] = blocker
+                return Decision("deferred", None, None, blocker, blocker), metadata
         if (self.mode == "live" and self.service.voice_conversation.active is not None
                 and decision.action in SUGGESTION_ACTIONS):
             snapshot["deferred_suggestion"] = {"action": decision.action, "variant": decision.variant}
@@ -215,11 +229,11 @@ class ServiceAgent(Agent):
                 deferred = saved.get("deferred_suggestion", {})
                 previous = (row["action"], row["variant"], audit.get("hard_rule"), audit.get("backend", "rules"),
                             audit.get("model_version"),
-                            deferred.get("action"), deferred.get("variant"))
+                            deferred.get("action"), deferred.get("variant"), saved.get("energy_answered_ms"))
         deferred = snapshot.get("deferred_suggestion", {})
         current = (decision.action, decision.variant, metadata.get("hard_rule"), metadata["backend"],
                    metadata.get("model_version"),
-                   deferred.get("action"), deferred.get("variant"))
+                   deferred.get("action"), deferred.get("variant"), snapshot.get("energy_answered_ms"))
         session.last_pause_conclusion = current
         return current != previous
 
@@ -239,6 +253,10 @@ class ServiceAgent(Agent):
             if profile and profile.history_context_fields else [0, 0]
         )
         session = self.memory.session
+        energy_ms = self.memory.energy_answered_ms
+        if (self.service.settings.energy_check_timing != "off" and energy_ms is not None
+                and energy_ms < session.started_ms):
+            energy_ms = None
         note = self.db.execute("SELECT note FROM sessions WHERE session_id=?", (session_id,)).fetchone()[0]
         person = self.memory.person
         perception = (
@@ -262,8 +280,8 @@ class ServiceAgent(Agent):
             "profile_entry_ids": [entry.entry_id for entry in profile.entries if entry.status == "active"] if profile else [],
             "profile_habitual_ms": profile.habitual_ms if profile else None,
             "historical_acceptance": counts,
-            "recent_energy": self.memory.recent_energy,
-            "energy_answered_ms": self.memory.energy_answered_ms,
+            "recent_energy": self.memory.recent_energy if energy_ms is not None else None,
+            "energy_answered_ms": energy_ms,
             "nudged": session.live_selfcheck if self.mode == "live" else session.shadow_selfcheck,
             "pause_suggested": session.pause_suggested,
             "session_note": note,
@@ -292,8 +310,13 @@ class ServiceAgent(Agent):
             # Publishing the question to the panel is itself an output.
             super().record_output(decision_id, at_ms, decision, result)
             return
-        # Mark the output only after a board receipt confirms execution.
+        # Commit the delivery intent with the decision and cursor. Restart settles
+        # abandoned work without resubmitting it to the board.
+        self.service.actions.prepare_reminder(decision_id, at_ms, decision)
         result.outputs.append((decision_id, decision.action, decision.variant, decision.reason))
+
+    def count_at_selection(self, mode, action):
+        return mode == "baseline" or action == EXPLORATION
 
 
 class StudyService:
@@ -350,6 +373,7 @@ class StudyService:
         self.last_file_id = None
         self.profile = Profile(store, settings.max_profile_entries, settings.max_profile_context_chars)
         self.agent = ServiceAgent(self, self.config, mode)
+        self.energy_check = EnergyCheck(self)
         self.db.execute(
             "INSERT OR IGNORE INTO profiles(version,configuration) VALUES(?,?)",
             (self.config.version, self.config.payload),
@@ -395,6 +419,8 @@ class StudyService:
         if changed:
             if mode == "focus" and self.voice.decision_id is not None:
                 self.voice.cancel(self.voice.decision_id)
+            if mode == "focus":
+                self.energy_check.cancel()
             feedback = self.actions.interaction_feedback
             self.actions.start_task(feedback(mode, announce=False) if mode == "buddy" and source == "voice" else feedback(mode))
         return InteractionModeResult(interaction_mode=mode, source=source, changed=bool(changed), epoch=self.store.epoch, seq=seq)
@@ -616,14 +642,17 @@ class StudyService:
             state["perception"] = memory.person.get("snapshot") if use_person and memory.person else None
         row = self.db.execute("SELECT note FROM sessions WHERE session_id=?", (self.session_id,)).fetchone()
         version, _ = self.profile.current(self.session_id)
+        probes = self.db.execute(
+            "SELECT probe_id,ordinal FROM probes WHERE session_id=? AND status='prompted' ORDER BY ordinal",
+            (self.session_id,),
+        ).fetchall()
         return Snapshot(
             session_id=self.session_id, started_ms=session.started_ms if session else None,
             phase=session.phase if session else None, note=row[0] if row else None,
             mode=self.agent.mode, profile_version=version, state=state, slots=self.slots(),
             exploration_count=session.exploration_count if session else 0,
-            pending_probes=[probe[0] for probe in self.db.execute(
-                "SELECT probe_id FROM probes WHERE session_id=? AND status='prompted' ORDER BY ordinal", (self.session_id,),
-            )],
+            pending_probes=[probe["probe_id"] for probe in probes],
+            energy_probe_id=next((probe["probe_id"] for probe in probes if probe["ordinal"] == 0), None),
         )
 
     def health(self) -> Health:
@@ -672,11 +701,17 @@ class StudyService:
     def step(self, now: int, *, poll_sources=True) -> None:
         if poll_sources:
             self.poll_sources(now)
+        before = self.session_id
+        self.energy_check.expire(now)
         result = self.agent.tick(now)
+        self.energy_check.poll(now, before)
+        if before is not None and before != self.session_id and self.voice.decision_id is not None:
+            self.voice.cancel(self.voice.decision_id)
         for decision_id, action, variant, _ in result.outputs:
             self.actions.dispatch(decision_id, action, variant)
         self.devices.flush_updates(now, self.devices.sync_local(now))
         self.check_air_recovery(now)
+        self.actions.poll_inflight()
         snapshot = self.snapshot()
         if snapshot != self.last_snapshot:
             self.store.add_stream("state", snapshot.model_dump(), session_id=self.session_id)
@@ -735,7 +770,15 @@ class StudyService:
 
     def answer_probe(self, probe_id, **answers):
         now = self.store.clock()
-        row = self.db.execute("SELECT session_id FROM probes WHERE probe_id=?", (probe_id,)).fetchone()
+        row = self.db.execute("SELECT session_id,ordinal FROM probes WHERE probe_id=?", (probe_id,)).fetchone()
+        if row and row["ordinal"] == 0:
+            if not self.energy_check.awaiting(probe_id, row["session_id"]):
+                raise ValueError("energy probe is not awaiting an answer")
+            if answers.get("activity") is not None or answers.get("suitability") is not None:
+                raise ValueError("this probe only accepts an energy answer")
+            self.store.answer_probe(probe_id, now, session_scoped=True, **answers)
+            self.energy_check.answered(probe_id, row["session_id"])
+            return
         snapshot = None
         if row and row["session_id"] == self.session_id and answers.get("suitability") in ("yes", "no"):
             snapshot = self.agent.decision_snapshot(now)
@@ -763,21 +806,33 @@ class StudyService:
         return record_id
 
     def check_air_recovery(self, now):
-        if (self.agent.mode != "live" or self.voice_conversation.active is not None or self.voice.task is not None
-                or self.voice_dialogue.active is not None or self.actions.active_groups or self.actions.tasks):
+        if self.agent.mode != "live" or self.session_id is None:
             return
         reading = self.agent.memory.reading
         if (not reading or reading["status"] != "valid" or not self.devices.environment_available(reading)
                 or now - reading["ts_ms"] > milliseconds(self.config.environment.valid_seconds)):
             return
         ppm = reading["co2_ppm"]
-        row = self.db.execute("UPDATE ventilation_followups SET recovered_ms=? WHERE decision_id=("
-                              "SELECT decision_id FROM ventilation_followups WHERE recovered_ms IS NULL "
-                              "AND accepted_ms>=? AND accepted_ms<? AND (?<800 OR baseline_ppm-?>=300) "
-                              "ORDER BY accepted_ms LIMIT 1) RETURNING decision_id",
-                              (now, now - 15 * 60_000, reading["ts_ms"], ppm, ppm)).fetchone()
+        recovered = self.db.execute(
+            "UPDATE ventilation_followups SET recovered_ms=?,recovered_ppm=? "
+            "WHERE recovered_ms IS NULL AND accepted_ms>=? AND accepted_ms<? AND (?<800 OR baseline_ppm-?>=300) "
+            "AND decision_id IN (SELECT decision_id FROM decisions WHERE session_id=?) RETURNING decision_id",
+            (reading["ts_ms"], ppm, now - FOLLOWUP_LIFETIME_MS, reading["ts_ms"], ppm, ppm, self.session_id),
+        ).fetchall()
+        for row in recovered:
+            self.actions.publish_output_change(row["decision_id"])
+        if (self.voice_conversation.active is not None or self.voice.task is not None or self.energy_check.active
+                or self.voice_dialogue.active is not None or self.actions.active_groups or self.actions.tasks):
+            return
+        row = self.db.execute(
+            "SELECT f.decision_id,f.recovered_ppm FROM ventilation_followups f JOIN decisions d USING(decision_id) "
+            "WHERE d.session_id=? AND f.recovered_ms>=? AND f.accepted_ms>=? AND f.notified_ms IS NULL "
+            "AND f.notification_attempts<2 AND (f.notification_attempts=0 OR f.notification_retry_ms<=?) "
+            "AND (?<800 OR f.baseline_ppm-?>=300) ORDER BY f.accepted_ms LIMIT 1",
+            (self.session_id, now - 60_000, now - FOLLOWUP_LIFETIME_MS, now, ppm, ppm),
+        ).fetchone()
         if row is not None:
-            self.actions.air_fresh(row[0], ppm)
+            self.actions.air_fresh(row["decision_id"], row["recovered_ppm"])
 
     def records(self, day: date) -> list[SessionRecord]:
         result = []
@@ -992,6 +1047,7 @@ class StudyService:
         await self.camera_relay.close()
         # Settle an active voice window before Uvicorn drains its HTTP connections.
         await self.wake.close()
+        await self.energy_check.close()
         await self.voice_conversation.close()
         await self.voice_profiles.close()
         await self.voice_dialogue.close()
