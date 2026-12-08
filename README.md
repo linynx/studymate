@@ -52,7 +52,7 @@ StudyMate is a plush on the desk and a service on the laptop. It reads your focu
 
 ## Highlights
 
-- **Decisions run on the laptop.** Hard rules gate every decision. An XGBoost base model then scores five actions. The model file is 583,563 bytes. Preprocessing and prediction take a median 626.62 µs per card on one CPU thread (Apple M3 Max). [Model selection](docs/model-selection.md)
+- **Decisions run on the laptop.** Hard rules gate every decision. An XGBoost base model then scores five actions. The model file is 583,563 bytes. [Model selection](docs/model-selection.md)
 - **A personal adapter, behind a replay gate.** After each session, the service fits a linear offset and a residual tree on your valid feedback. A candidate goes live only if, replayed on your past feedback, neither weighted log loss nor false interruptions increase. Every version can be compared and rolled back. [Architecture](docs/architecture.md#个人适配器与回放闸门)
 - **Local perception that knows it is you.** MediaPipe pose and face landmarks give the activity state. YuNet and SFace verify identity. Enrollment stores one face embedding, written atomically with `0600` permissions. [Perception](docs/perception.md)
 - **A local voice pipeline.** Silero VAD segments speech, Parakeet transcribes it, and sentence embeddings map English commands to intents. Low-confidence intents and free replies go to a local Ollama model. Free replies get read-only tools, so only explicit commands change a session. [Voice](docs/voice.md)
