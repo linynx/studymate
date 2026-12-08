@@ -86,6 +86,7 @@ class VoiceExchange:
     assistant: str = ""
     spoken: str = ""
     response_text: str = ""
+    closing_summary: str | None = None
     audio: bytearray = field(default_factory=bytearray)
     transcribed: bool = False
     played_at: float | None = None

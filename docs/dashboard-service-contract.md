@@ -635,7 +635,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 `POST /dashboard/actions/test` 接受 `{"target":"oled"}`、`{"target":"servo"}`、`{"target":"speaker"}` 或 `{"target":"all"}`。默认使用短休息提示的内容。传 `{"action":"ventilate"}` 或同时给出 `"target":"all"` 可选择映射表的动作组。受理后返回 HTTP 200 和 `{group_id, actions, min_interval_ms, replayed}`。每条动作保留自己的 `result` 和 `error`，例如显示成功、舵机 `failed / busy`、提示音成功。
 
-单项手动动作可同时传入对应参数。`oled` 接受 `display`（`lines` 最多两行，每行最多 16 个可打印 ASCII 字符，`hold_s` 为 1–60 秒）。`servo` 接受 `gesture`（`name` 为 `raise_hand`，`hold_s` 为 0–10 秒）。`speaker` 接受 `sound`（`name` 为 `chime`，`volume` 为 0–1）。参数与目标不匹配或数值越界时返回 422。`GET /dashboard/config` 的 `manual_actions_configured` 仅表示服务是否持有动作口令。设备在线、输出就绪和板端回执分别由设备状态和动作记录展示。
+单项手动动作可同时传入对应参数。`oled` 接受 `display`（`lines` 最多两行，每行最多 16 个可打印 ASCII 字符，`hold_s` 为 1–60 秒）。`servo` 接受 `gesture`（`raise_hand` 的 `hold_s` 为 0–10 秒，`wave` 使用固定节奏）。`speaker` 接受 `sound`（`name` 为 `chime`，`volume` 为 0–1）。参数与目标不匹配或数值越界时返回 422。`GET /dashboard/config` 的 `manual_actions_configured` 仅表示服务是否持有动作口令。设备在线、输出就绪和板端回执分别由设备状态和动作记录展示。
 
 屏幕表情用 `{"target":"oled","expression":"blink"}`。可选值见[主板 OLED 表情](../firmware/README.md#主板-oled-表情)。在手动测试接口中，表情与 `display` 文字参数互斥，时长固定为 3 秒。动作记录的 `kind` 为 `display`，`detail` 格式为 `expression:<值>`。服务发送到主板的 `display` 动作可以同时携带 `lines` 与 `expression`。
 

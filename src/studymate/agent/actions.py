@@ -262,14 +262,16 @@ class Actions:
                     *([self.voice(f"Your CO2 is at {spoken}. Open the window for a few minutes?")] if speak else [])]
         return plans
 
-    async def voice_cue(self, lines, expression, *, raise_hand=False):
+    async def speak_summary_sentence(self, text, *, valid):
+        return await self.run_group(uuid4().hex, [self.voice(text)], valid=valid)
+
+    async def voice_cue(self, lines, gesture, *, valid=None):
         if self.board_error():
             return
-        plans = [Plan("display", {"expression": expression, "hold_s": 1}, expression), self.display(lines)]
-        if raise_hand:
-            params = GestureParams().model_dump()
-            plans.append(Plan("gesture", params, params["name"]))
-        await self.run_group(uuid4().hex, plans)
+        params = GestureParams(name=gesture).model_dump()
+        plans = [Plan("display", {"expression": "happy", "hold_s": 1}, "happy"), self.display(lines),
+                 Plan("gesture", params, gesture)]
+        await self.run_group(uuid4().hex, plans, valid=valid)
 
     def air_fresh(self, decision_id, ppm):
         """One delivery entry point for an accepted ventilation decision."""

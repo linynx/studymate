@@ -14,7 +14,7 @@ from .voice_model import take_sentence
 from .voice_session import ACTION_TOOLS
 from .voice_realtime import (
     CONNECT_SECONDS, PRICES, RATE, TRANSCRIPTION_RATE_PER_MINUTE, RealtimeError,
-    realtime_socket, require_key, resample, response_cost,
+    realtime_socket, require_key, resample, response_cost, verbatim_instructions, verify_spoken_text,
 )
 
 
@@ -165,23 +165,32 @@ class RealtimeConversationEngine:
             pcm = await self.service.voice_dialogue.synthesize(sentence)
             self.conversation.measure(turn, "first_synthesis_elapsed_ms", started)
             await self.conversation.play_pcm(turn, sentence, pcm, effect=effect)
-        turn.played_at = self.conversation.loop.time()
         self.conversation.transcripts.add(turn.number, "assistant", "final", turn.assistant)
         await connection.send("conversation.item.create", item={"type": "message", "role": "assistant",
                               "content": [{"type": "output_text", "text": reply}]})
-        await self.service.voice_commands.play_cue(self.intent_state)
-        await self.next_turn(connection, turn)
+        if self.conversation.reason is None:
+            await self.service.voice_commands.play_cue(self.intent_state)
+        turn.played_at = self.conversation.loop.time()
+        if turn.transcribed:
+            await self.next_turn(connection, turn)
 
     async def request_response(self, connection, turn):
         if turn.generation_started is None:
             turn.generation_started = self.conversation.loop.time()
         turn.pending_response = True
         turn.effect = self.service.voice_effect
-        await connection.send("response.create")
+        if turn.closing_summary:
+            await connection.send("response.create", response={
+                "instructions": verbatim_instructions(turn.closing_summary), "tool_choice": "none",
+            })
+        else:
+            await connection.send("response.create")
 
     async def response_done(self, connection, turn, response, jobs):
         turn.pending_response = False
         self.charge_response(response)
+        if turn.closing_summary and response["status"] == "completed":
+            verify_spoken_text(turn.response_text, turn.closing_summary)
         if turn.response_text:
             turn.assistant += turn.response_text
             turn.response_text = ""
@@ -200,7 +209,10 @@ class RealtimeConversationEngine:
                 call_id = call["call_id"]
                 if call_id not in turn.calls:
                     turn.calls[call_id] = ({"error": "explicit_study_command_required"}
-                                           if self.local_intents and call["name"] in ACTION_TOOLS else execute_tool(self.service, call))
+                                           if self.local_intents and call["name"] in ACTION_TOOLS else
+                                           execute_tool(self.service, call, intent_state=self.intent_state))
+                    if turn.calls[call_id].get("ended"):
+                        turn.closing_summary = turn.calls[call_id]["summary"]
                     await connection.send("conversation.item.create", item={
                         "type": "function_call_output", "call_id": call_id, "output": encode(turn.calls[call_id]),
                     })
@@ -262,6 +274,8 @@ class RealtimeConversationEngine:
         pcm = await resample(bytes(turn.audio), RATE, INPUT_RATE, 2)
         turn.audio.clear()
         await self.conversation.play_pcm(turn, turn.assistant, pcm, effect=turn.effect)
+        if self.conversation.reason is None:
+            await self.service.voice_commands.play_cue(self.intent_state)
         turn.played_at = self.conversation.loop.time()
         if turn.transcribed and self.conversation.reason is None:
             await self.next_turn(connection, turn)

@@ -36,7 +36,7 @@ ADXL345 通过 `GET /motion` 返回 `valid` 和按 X、Y、Z 排列的 `axes_g`�
 - `display` 接受最多两行 16 位可打印 ASCII 字符及 1 至 60 秒的 `hold_s`，默认 20 秒。OLED 写入完成即返回 `done`，保留文字期间可以执行下一条动作。超时后恢复读数页面。
 - `display` 也可发送 `expression: "blink"`、`"happy"` 或 `"tired"`，省略 `lines`。`hold_s` 为 1 至 10 秒，默认 3 秒。动作在固件主循环内以最高 10 FPS 播放，结束后返回 `done` 并恢复读数页面。
 - `listening`、`focus` 和 `buddy` 表情可单独显示，表情也可与 `lines` 同帧显示。组合显示写入 OLED 后立即返回 `done`，使用普通文字的时长范围。单独发送 `{"expression":"listening"}` 时保持监听图标，发送 `{"expression":"listening","hold_s":0}` 时清除该状态。限时文字和表情可覆盖监听图标，时长结束后恢复当前监听状态。
-- `gesture` 接受 `name: "raise_hand"` 和 0 至 10 秒的 `hold_s`，默认 3 秒。GPIO4 输出 50 Hz PWM，返回静止位并等待配置的回位时间后关闭 PWM。舵机行程常量 `REST_NS` 为 1.50 ms，`RAISED_NS` 为 2.20 ms。实际角度取决于舵机和机械安装。其他装配应先固定机身、从小幅行程验证，再调整该常量。舵机用外置 5 V，电源负端与板共地。
+- `gesture` 的 `raise_hand` 动作接受 0 至 10 秒的 `hold_s`，默认 3 秒。会话结束时的 `wave` 按固定节奏举手、来回挥动三次并回位。GPIO4 输出 50 Hz PWM，返回静止位并等待配置的回位时间后关闭 PWM。舵机行程常量 `REST_NS` 为 1.50 ms，`RAISED_NS` 为 2.20 ms。实际角度取决于舵机和机械安装。其他装配应先固定机身、从小幅行程验证，再调整该常量。舵机用外置 5 V，电源负端与板共地。
 - `sound` 接受 `name: "chime"` 与 0 至 1 的 `volume`，默认 0.2。音符为 523、659 和 784 Hz，总长 0.9 秒。I²S 的 BCLK、LRCLK、DIN 分别接 GPIO25、19、21，功放用共地外置 5 V。
 - `POST /audio` 接受 16 kHz、16 bit、小端双声道原始 PCM，最长 10 秒。请求头为 `X-StudyMate-Token`、`X-Action-ID`、`X-Expires-Ms` 和标准 `Content-Length`。网络和 I²S 分块处理，`written_bytes` 记录实际写入的 PCM 字节数。声音和动作期间仍处理 SCD4x 测量与 HTTP 读数。
 - `GET /action/<id>` 返回 `accepted`、`done`、`busy`、`expired` 或 `error`。忙时不排队。当前开机最近 32 个已结束的 ID 和正在执行的 ID 会去重，GET 读取结果不需要令牌。动作 POST 的业务结果使用 HTTP 200，协议错误使用 HTTP 400。

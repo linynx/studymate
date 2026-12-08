@@ -213,6 +213,40 @@ def test_kokoro_passes_full_sentence_phonemes_to_the_offline_engine():
     assert studio.synthesize(3, text).startswith(b"RIFF")
 
 
+@pytest.mark.parametrize("matches", [True, False])
+def test_realtime_end_study_waves_only_for_the_completed_summary(main_board, monkeypatch, matches):
+    async def run():
+        async with realtime_fixture(monkeypatch) as remote, conversation_api(
+            main_board, monkeypatch, backend="openai_realtime", voice_conversation_engine="openai_realtime",
+        ) as (client, service, clock, _):
+            remote.complete = False
+            (await client.post("/sessions/start")).raise_for_status()
+            clock[0] += 25 * 60_000
+            (await client.post(START)).raise_for_status()
+            current = service.voice_conversation.active
+            await eventually(lambda: current.phase == "listening")
+            await remote.speak(1)
+            await eventually(lambda: any(e["type"] == "response.create" for e in remote.events))
+            await remote.send("response.done", response={"id": "stop", "status": "completed", "output": [
+                {"type": "function_call", "call_id": "stop", "name": "end_study", "arguments": "{}"},
+            ]})
+            await eventually(lambda: any("response" in e for e in remote.events))
+            summary = "Nice work. Twenty-five minutes of focus. I've saved today's notes."
+            assert summary in remote.events[-1]["response"]["instructions"]
+            await remote.send("response.output_audio.delta", delta=b64encode(REPLY_PCM).decode())
+            await remote.send("response.output_audio_transcript.done", transcript=summary if matches else "Goodbye.")
+            await remote.send("response.done", response={"id": "summary", "status": "completed", "output": []})
+            if matches:
+                await eventually(lambda: current.turns == 1 and current.phase == "listening")
+                (await client.post(STOP)).raise_for_status()
+            else:
+                await eventually(lambda: service.voice_conversation.active is None)
+            assert service.session_id is None
+            assert [p[2]["name"] for p in main_board.posts if p[1] == "gesture"] == (["wave"] if matches else [])
+
+    asyncio.run(run())
+
+
 def test_realtime_multiturn_echo_gate_history_and_sse(main_board, monkeypatch):
     async def run():
         async with realtime_fixture(monkeypatch) as remote, conversation_api(
@@ -714,6 +748,9 @@ def test_study_intents_bypass_generation_and_false_claims_are_never_spoken(
                                "I couldn't verify that study-session change."]
             assert " ".join(spoken) == " ".join(replies)
             assert [study["goal_minutes"] for study in service.today()] == [2, 25]
+            assert [p[2]["name"] for p in main_board.posts if p[1] == "gesture"] == [
+                "raise_hand", "wave", "raise_hand", "wave",
+            ]
     asyncio.run(run())
 
 

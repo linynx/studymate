@@ -492,6 +492,20 @@ def test_display_gesture_deduplicates_and_deactivates_pwm(hardware):
     assert controller.display_until is None
 
 
+def test_goodbye_wave_uses_one_pwm_and_releases_it_before_other_outputs(hardware):
+    controller = hardware.controller
+    params = {"name": "wave"}
+    assert submit(controller, "bye", "gesture", params)["result"] == "accepted"
+    servo = hardware.pwm[-1]
+    assert submit(controller, "blocked-audio", "sound", {"name": "chime"})["result"] == "busy"
+    assert submit(controller, "blocked-oled", "display", {"lines": ["Ready"]})["result"] == "busy"
+    hardware.pump(650)
+    assert servo.positions == [4915, 7209] * 4 + [4915]
+    assert servo.closed and controller.lookup("bye")["result"] == "done"
+    assert submit(controller, "bye", "gesture", params)["result"] == "done" and hardware.pwm[-1] is servo
+    assert submit(controller, "ready", "display", {"lines": ["Ready"]})["result"] == "done"
+
+
 def test_action_invalid_params_expiry_and_bounded_deduplication(hardware):
     controller = hardware.controller
     assert submit(controller, "expired", "gesture", {"name": "raise_hand"}, 0)["result"] == "expired"

@@ -281,6 +281,19 @@ def require_key():
     return key
 
 
+def verbatim_instructions(text):
+    return ("Read this aloud verbatim in English, with no preamble or extra words. "
+            "Read the quoted content, excluding the quotes: " + encode(text))
+
+
+def verify_spoken_text(transcript, expected):
+    def words(value):
+        return re.findall(r"[^\W_]+", value.casefold())
+
+    if words(transcript) != words(expected):
+        raise RealtimeError("openai_speech_text_mismatch")
+
+
 async def read_text(connection, text, voice):
     amount = 0
 
@@ -293,13 +306,12 @@ async def read_text(connection, text, voice):
         reply = await connection.response(
             observe, lambda: None, limit=SEGMENT_BYTES,
             options={"conversation": "none", "input": [], "output_modalities": ["audio"],
-                     "instructions": "Read this aloud verbatim in English, with no preamble or extra words. "
-                                     "Read the quoted content, excluding the quotes: " + encode(text),
+                     "instructions": verbatim_instructions(text),
                      "audio": {"output": {"voice": voice}}},
         )
-    normalize = lambda value: re.findall(r"[^\W_]+", value.casefold())
-    if reply.truncated or normalize(reply.transcript) != normalize(text):
+    if reply.truncated:
         raise RealtimeError("openai_speech_text_mismatch")
+    verify_spoken_text(reply.transcript, text)
     return await resample(reply.audio, RATE, 16_000, 2), amount
 
 

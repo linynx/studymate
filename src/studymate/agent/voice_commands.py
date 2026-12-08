@@ -8,6 +8,7 @@ import json
 from .events import SESSION
 from .session_records import phase_intervals
 from .service_types import StartInput
+from .voice_model import take_sentence
 from .voice_intents import IntentClassifier, SMALL, TENS, duration_and_topic, normalized
 
 
@@ -56,9 +57,15 @@ def spoken_list(values):
 
 
 @dataclass
+class SessionCue:
+    lines: list[str]
+    ended_session_id: str | None = None
+
+
+@dataclass
 class IntentState:
     pending: tuple[str, float | None, str | None] | None = None
-    cue: tuple[list[str], str, bool] | None = None
+    cue: SessionCue | None = None
 
 
 class VoiceCommands:
@@ -138,25 +145,50 @@ class VoiceCommands:
         except (ValueError, OverflowError):
             return "I couldn't start the study session."
         minutes, seconds = divmod(round(amount * 60), 60)
-        state.cue = (["Focus", f"{minutes}:{seconds:02}"], "happy", True)
+        state.cue = SessionCue(["Focus", f"{minutes}:{seconds:02}"])
         amount_text = counted(amount, "minute")
         return self.phrase("start_session" if topic else "start_without_topic", topic=topic,
                            duration=amount_text, duration_cap=capitalize(amount_text))
 
+    def farewell_invalid(self, session_id):
+        latest = self.service.db.execute("SELECT session_id FROM sessions ORDER BY rowid DESC LIMIT 1").fetchone()
+        if self.service.session_id or not latest or latest[0] != session_id:
+            return "session_changed"
+        return None
+
     async def play_cue(self, state):
-        if state.cue is not None:
-            lines, expression, raise_hand = state.cue
-            state.cue = None
-            await self.service.actions.voice_cue(lines, expression, raise_hand=raise_hand)
+        cue, state.cue = state.cue, None
+        if cue is None:
+            return
+        if cue.ended_session_id:
+            await self.service.actions.voice_cue(cue.lines, "wave", valid=lambda: self.farewell_invalid(cue.ended_session_id))
+        else:
+            await self.service.actions.voice_cue(cue.lines, "raise_hand")
+
+    async def announce_stop(self, session_id):
+        if self.farewell_invalid(session_id):
+            return
+        state = IntentState()
+        summary = self.closing_summary(session_id, state)
+        actions = self.service.actions
+        while summary:
+            sentence, summary = take_sentence(summary, final=True)
+            receipts = await actions.speak_summary_sentence(sentence, valid=lambda: self.farewell_invalid(session_id))
+            if not receipts or receipts[0].result != "ok":
+                return
+        await self.play_cue(state)
 
     def stop(self, state):
         session_id = self.service.session_id
         if session_id is None:
             return "There is no active study session."
         try:
-            self.service.session("stop")
+            self.service.session("stop", announce_stop=False)
         except ValueError:
             return "I couldn't end the study session."
+        return self.closing_summary(session_id, state)
+
+    def closing_summary(self, session_id, state):
         session = self.service.db.execute("SELECT started_ms,ended_ms FROM sessions WHERE session_id=?", (session_id,)).fetchone()
         spans, count = self.study_time(session_id, **dict(session))
         effective = sum(spans)
@@ -166,7 +198,7 @@ class VoiceCommands:
             extras.append(counted(count, "break"))
         if windows:
             extras.append("fresh air " + window_breaks(windows))
-        state.cue = ([f"{(effective + 30_000) // 60_000} min focus", "Saved"], "happy", False)
+        state.cue = SessionCue([f"{(effective + 30_000) // 60_000} min focus", "Saved"], session_id)
         total = duration(effective)
         return self.phrase("stop_session", total=total, total_cap=capitalize(total),
                            extras=(", " + ", and ".join(extras)) if len(extras) > 1 else " and " + extras[0] if extras else "")

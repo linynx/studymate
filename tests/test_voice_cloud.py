@@ -202,6 +202,7 @@ def test_realtime_manual_commit_five_tools_and_usage(main_board, monkeypatch, tm
                 SimpleNamespace(text="Wants study breaks", status="active"),
                 SimpleNamespace(text="PRIVATE RETIRED", status="retired"),
             ])
+            fake.early_transcript = fake.verbatim = True
             fake.tools = {
                 "get_state": {}, "get_today_sessions": {}, "get_profile": {},
                 "start_study": {"goal_minutes": 20}, "end_study": {},
@@ -226,9 +227,11 @@ def test_realtime_manual_commit_five_tools_and_usage(main_board, monkeypatch, tm
             assert fake.received_tools["get_state"]["session_phase"] is None
             assert fake.received_tools["get_state"]["session_elapsed_minutes"] is None
             assert fake.received_tools["start_study"] == {"started": True, "goal_minutes": 20}
-            assert fake.received_tools["end_study"] == {"ended": True}
+            summary = "Nice work. Zero minutes of focus. I've saved today's notes."
+            assert fake.received_tools["end_study"] == {"ended": True, "summary": summary}
+            assert [p[2]["name"] for p in main_board.posts if p[1] == "gesture"] == ["wave"]
             assert all(clip[0] != "display" for clip in outputs)
-            assert stored_dialogue(service) == [(TRANSCRIPT, "You have studied for twelve minutes.", "voice", "completed")]
+            assert stored_dialogue(service) == [(TRANSCRIPT, summary, "voice", "completed")]
             terminal = next(event for event in turns(service) if event["phase"] == "ended")
             assert terminal["usage"]["responses"] == [RESPONSE_USAGE, RESPONSE_USAGE]
             assert terminal["estimated_usd"] == pytest.approx(

@@ -34,7 +34,7 @@ class DisplayParams(ActionPayload):
 
 
 class GestureParams(ActionPayload):
-    name: Literal["raise_hand"] = "raise_hand"
+    name: Literal["raise_hand", "wave"] = "raise_hand"
     hold_s: float = Field(default=3.0, ge=0, le=10)
 
 

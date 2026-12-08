@@ -1,13 +1,14 @@
 import asyncio
 import json
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from studymate.agent.service_types import ServiceSettings
-from studymate.agent.voice_commands import IntentState, TEMPLATES
+from studymate.agent.voice_commands import IntentState, SessionCue, TEMPLATES
 from studymate.agent.voice_intents import EXAMPLES, IntentClassifier, duration_and_topic, normalized
 from test_hardware_actions import action_api, main_board
 
@@ -67,7 +68,7 @@ def test_commands_store_topic_use_real_stats_and_confirm_outliers(main_board):
             assert commands.apply("start_session", "Let's study Signals", state) == "How long would you like to study?"
             assert "twenty-five minutes on Signals" in (await commands.reply("Twenty-five", state)).lower().replace("signals", "Signals")
             assert service.today()[-1]["note"] == "Signals" and service.today()[-1]["goal_minutes"] == 25
-            assert state.cue == (["Focus", "25:00"], "happy", True)
+            assert state.cue == SessionCue(["Focus", "25:00"])
             assert commands.apply("start_session", "Start a ten minute session.", state) == "A study session is already running."
             assert commands.apply("resume", "Continue", state) == "I couldn't resume the study session."
             clock[0] += 31 * 60_000
@@ -77,8 +78,9 @@ def test_commands_store_topic_use_real_stats_and_confirm_outliers(main_board):
             clock[0] += 21 * 60_000
             assert commands.apply("today_stats", "How much today?", state) == (
                 "Fifty-two minutes in one session. Your longest stretch was thirty-one minutes.")
+            ended_session = service.session_id
             assert "Fifty-two minutes of focus" in commands.apply("stop_session", "Let's wrap up.", state)
-            assert state.cue == (["52 min focus", "Saved"], "happy", False)
+            assert state.cue == SessionCue(["52 min focus", "Saved"], ended_session)
             assert not service.session_id
             assert commands.apply("stop_session", "I'm done.", state) == "There is no active study session."
             assert commands.apply("start_session", "Start a two minute session.", state) == "Did you mean two minutes?"
@@ -88,6 +90,49 @@ def test_commands_store_topic_use_real_stats_and_confirm_outliers(main_board):
             assert commands.apply("mode_focus", "", state) == "Focus mode is on. I'll keep quiet."
             assert service.interaction_mode == "focus"
             assert commands.apply("yesterday_summary", "What was I working on?", state) == "I don't have anything from yesterday."
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("outcome", ["done", "error", "new_session"])
+def test_daily_stop_waits_for_the_last_audio_receipt(main_board, outcome):
+    async def run():
+        async with action_api(main_board, mode="live", voice=True) as (client, service, clock, _):
+            (await client.post("/sessions/start")).raise_for_status()
+            clock[0] += 25 * 60_000
+            last_sentence = asyncio.Event()
+            release = Event()
+            spoken = []
+
+            async def synthesize(text):
+                spoken.append(text)
+                if text == "I've saved today's notes.":
+                    main_board.gates["audio"] = release
+                    if outcome == "error":
+                        main_board.overrides["audio"] = "error"
+                    last_sentence.set()
+                return bytes(1600)
+
+            service.voice_dialogue.synthesize = synthesize
+            (await client.post("/sessions/stop")).raise_for_status()
+            try:
+                await asyncio.wait_for(last_sentence.wait(), 3)
+                async with asyncio.timeout(3):
+                    while len(main_board.audio_payloads) < 3:
+                        await asyncio.sleep(.005)
+                assert not any(p[1] == "gesture" for p in main_board.posts)
+                assert not (await client.post("/sessions/stop")).is_success
+                if outcome == "new_session":
+                    (await client.post("/sessions/start")).raise_for_status()
+            finally:
+                release.set()
+            await asyncio.gather(*service.actions.tasks)
+            assert spoken == ["Nice work.", "Twenty-five minutes of focus.", "I've saved today's notes."]
+            gestures = [p[2]["name"] for p in main_board.posts if p[1] == "gesture"]
+            assert gestures == (["wave"] if outcome == "done" else [])
+            if gestures:
+                audio_end = max(end for kind, _, end in main_board.intervals if kind == "audio")
+                assert all(start >= audio_end for kind, start, _ in main_board.intervals if kind == "gesture")
 
     asyncio.run(run())
 

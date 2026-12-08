@@ -719,7 +719,7 @@ class StudyService:
             self.last_snapshot = snapshot
         self.pending_consolidation.set()
 
-    def session(self, action: str, payload: StartInput | None = None) -> SessionResult:
+    def session(self, action: str, payload: StartInput | None = None, *, announce_stop=True) -> SessionResult:
         now = max(self.store.clock(), self.agent.stored_cursor() + 1)
         origin = "real"
         fields = {}
@@ -733,6 +733,9 @@ class StudyService:
         before = self.session_id
         record_id = self.store.session_command(action, now, fields, origin, allow_goalless=True)
         self.step(now, poll_sources=False)
+        if (action == "stop" and announce_stop and before and self.settings.voice_enabled
+                and self.agent.mode == "live" and not self.actions.board_error()):
+            self.actions.start_task(self.voice_commands.announce_stop(before))
         return SessionResult(record_id=record_id, session_id=self.session_id or before)
 
     def decisions(self, session_id: str | None) -> list[DecisionRecord]:

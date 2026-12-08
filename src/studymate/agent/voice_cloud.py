@@ -9,10 +9,11 @@ from websockets.exceptions import WebSocketException
 from .service_types import Payload, StartInput
 from .storage import encode
 from .voice_cache import FILLERS, MAX_BYTES
+from .voice_commands import IntentState
 from .voice_model import SYSTEM
 from .voice_realtime import (
     FILLER_SECONDS, MAX_REPLY_BYTES, PRICES, RATE, RESPONSE_SECONDS, TRANSCRIPTION_RATE_PER_MINUTE,
-    RealtimeError, RealtimePool, require_key, resample, response_cost,
+    RealtimeError, RealtimePool, require_key, resample, response_cost, verbatim_instructions, verify_spoken_text,
 )
 
 
@@ -77,7 +78,7 @@ def duration_text(ms):
     return f"{minutes} min {seconds} sec"
 
 
-def execute_tool(service, call):
+def execute_tool(service, call, *, intent_state=None):
     name = call["name"]
     if name not in TOOL_MODELS:
         return {"error": "unknown_tool"}
@@ -111,7 +112,9 @@ def execute_tool(service, call):
                 return {"needs_confirmation": True, "goal_minutes": minutes}
             service.session("start", StartInput(goal_minutes=minutes))
             return {"started": True, "goal_minutes": service.today()[-1]["goal_minutes"]}
-        service.session("stop")
+        ended = service.session("stop", announce_stop=intent_state is None)
+        if intent_state is not None:
+            return {"ended": True, "summary": service.voice_commands.closing_summary(ended.session_id, intent_state)}
         return {"ended": True}
     except (ValueError, OverflowError):
         return {"error": "session_already_running" if name == "start_study" and service.session_id else
@@ -255,7 +258,8 @@ class CloudDialogue:
                 self.dialogue.mark(turn, "submitted_ms", "submitted")
                 filler = asyncio.create_task(self.delayed_filler(turn, audio_started))
                 effect = self.service.voice_effect
-                reply = await self.reply(connection, turn, meter, first_audio)
+                tool_state = IntentState()
+                reply = await self.reply(connection, turn, meter, first_audio, tool_state)
                 self.dialogue.mark(turn, "response_audio_done_ms", "response_audio_done")
                 playback = asyncio.create_task(self.play_reply(turn, filler, reply, effect))
                 while not meter.transcribed:
@@ -270,6 +274,7 @@ class CloudDialogue:
                             meter.transcript = await self.dialogue.recognize(turn, captured_pcm)
                 self.record_transcript(turn, meter.transcript, transcript_source="local_fallback")
             await playback
+            await self.service.voice_commands.play_cue(tool_state)
             return meter.transcript, " ".join(turn.spoken)
         except (WebSocketException, OSError, TimeoutError, json.JSONDecodeError):
             raise RealtimeError("openai_realtime_unavailable") from None
@@ -279,12 +284,19 @@ class CloudDialogue:
                 job.cancel()
             await asyncio.gather(*jobs, return_exceptions=True)
 
-    async def reply(self, connection, turn, meter, first_audio):
+    async def reply(self, connection, turn, meter, first_audio, tool_state):
         calls = {}
+        summary = None
         for round_number in range(self.dialogue.settings.max_tool_rounds + 1):
             reply = await connection.response(
                 meter.observe, first_audio, limit=MAX_REPLY_BYTES,
+                options={"instructions": verbatim_instructions(summary), "tool_choice": "none"} if summary else None,
             )
+            if summary:
+                if reply.truncated or not reply.audio:
+                    raise RealtimeError("openai_speech_text_mismatch")
+                verify_spoken_text(reply.transcript, summary)
+                return reply
             if reply.truncated:
                 self.dialogue.emit(turn, "truncated")
                 return reply
@@ -301,7 +313,9 @@ class CloudDialogue:
                 call_id = call["call_id"]
                 if call_id in calls:
                     continue
-                result = calls[call_id] = execute_tool(self.service, call)
+                result = calls[call_id] = execute_tool(self.service, call, intent_state=tool_state)
+                if result.get("ended"):
+                    summary = result["summary"]
                 self.dialogue.emit(turn, "tool_called", tool=call["name"])
                 await connection.send("conversation.item.create", item={
                     "type": "function_call_output", "call_id": call_id, "output": encode(result),

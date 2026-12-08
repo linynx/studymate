@@ -124,7 +124,8 @@ class LocalConversationEngine:
         if not turn.assistant:
             raise ModelError("empty_ollama_reply")
         played_at = conversation.loop.time()
-        await self.service.voice_commands.play_cue(self.intent_state)
+        if conversation.reason is None:
+            await self.service.voice_commands.play_cue(self.intent_state)
         if await conversation.complete(turn):
             await conversation.echo_guard(played_at)
             conversation.listen()

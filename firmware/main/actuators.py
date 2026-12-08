@@ -26,6 +26,7 @@ RAISED_NS = 2_200_000  # Large arm travel confirmed in the mounted plush tests.
 SERVO_PERIOD_NS = 20_000_000
 SERVO_SETTLE_MS = 750  # Full move at the bench before PWM was removed.
 SERVO_START_MS = 65
+WAVE_STEPS = ((RAISED_NS, 300),) + ((REST_NS, 240), (RAISED_NS, 240)) * 3 + ((REST_NS, SERVO_SETTLE_MS),)
 RATE = 16_000
 PCM_LIMIT = 10 * RATE * 4
 CHUNK_BYTES = 1024
@@ -120,7 +121,7 @@ def validate_params(kind, params):
                 return params
         field, default, low, high = ("hold_s", 20, 1, 60) if "lines" in params else ("hold_s", 3, 1, 10)
     elif kind == "gesture":
-        if set(params) - {"name", "hold_s"} or params.get("name") != "raise_hand":
+        if set(params) - {"name", "hold_s"} or params.get("name") not in ("raise_hand", "wave"):
             raise ValueError("invalid_gesture")
         field, default, low, high = "hold_s", 3, 0, 10
     elif kind == "sound":
@@ -359,8 +360,11 @@ class Actions:
             if kind == "gesture":
                 self.servo = self.open_servo()
                 self.set_servo(REST_NS)
+                steps = WAVE_STEPS if params["name"] == "wave" else (
+                    (RAISED_NS, max(SERVO_SETTLE_MS, int(params["hold_s"] * 1000))), (REST_NS, SERVO_SETTLE_MS),
+                )
                 self.active = {
-                    "id": action_id, "kind": kind, "phase": "raise", "hold_ms": int(params["hold_s"] * 1000),
+                    "id": action_id, "kind": kind, "phase": "motion", "steps": steps, "index": 0,
                     "due": time.ticks_add(now, SERVO_START_MS),
                 }
             else:
@@ -546,16 +550,14 @@ class Actions:
             elif kind == "gesture":
                 if time.ticks_diff(now, active["due"]) < 0:
                     return
-                if phase == "raise":
-                    self.set_servo(RAISED_NS)
-                    active["phase"] = "hold"
-                    active["due"] = time.ticks_add(now, max(active["hold_ms"], SERVO_SETTLE_MS))
-                elif phase == "hold":
-                    self.set_servo(REST_NS)
-                    active["phase"] = "return"
-                    active["due"] = time.ticks_add(now, SERVO_SETTLE_MS)
-                else:
+                index = active["index"]
+                if index == len(active["steps"]):
                     self.complete()
+                else:
+                    pulse, delay = active["steps"][index]
+                    self.set_servo(pulse)
+                    active["index"] = index + 1
+                    active["due"] = time.ticks_add(now, delay)
             elif time.ticks_diff(now, active["deadline"]) >= 0:
                 self.complete("audio_timeout")
             elif kind == "sound" and phase == "play" and self.audio_ready():
