@@ -17,7 +17,7 @@ npm --prefix web test
 npm --prefix web run build
 ```
 
-[`tests/`](../tests/) 有 33 个 Python 测试模块，开发面板在 [`web/src/`](../web/src/) 下有 48 个测试文件。
+[`tests/`](../tests/) 有 34 个 Python 测试模块，开发面板在 [`web/src/`](../web/src/) 下有 48 个测试文件。
 
 | 范围 | 覆盖内容 |
 | --- | --- |
