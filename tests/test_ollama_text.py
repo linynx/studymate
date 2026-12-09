@@ -174,6 +174,32 @@ def test_native_tool_rounds_and_retained_history(ollama):
     asyncio.run(run())
 
 
+def test_nested_profile_tool_exposes_object_type_and_uses_validated_arguments(ollama):
+    async def run():
+        config = settings(ollama)
+        with ServiceStore(":memory:") as store:
+            service = StudyService(store, config, OllamaProvider(config))
+            turn = service.chat.start("Remember I review after lunch.")
+            arguments = {"source": "user", "proposal": {
+                "action": "add", "text": "Prefers to review after lunch.", "category": "preference",
+                "evidence": [f"chat:{turn}"], "sample_count": 1,
+            }}
+            ollama.replies.extend([response(tool_calls=[tool("propose_profile", arguments)]), response("Saved.")])
+            await service.chat.active_job
+            events = store.events_after(0, turn)
+            result = next(event.data["result"] for event in events if event.kind == "chat_tool_result")
+            assert result["status"] == "accepted"
+            profile = service.profile.get(result["entry_id"])
+            assert (profile.text, profile.source, profile.status) == ("Prefers to review after lunch.", "user", "active")
+            spec = next(item["function"] for item in requests(ollama)[0]["tools"]
+                        if item["function"]["name"] == "propose_profile")
+            proposal = spec["parameters"]["properties"]["proposal"]
+            assert proposal["type"] == "object"
+            assert set(proposal["required"]) == {"action", "evidence", "sample_count"}
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("cancel", [True, False])
 def test_slow_ollama_finishes_with_cancel_or_timeout(ollama, cancel):
     entered, release = Event(), Event()

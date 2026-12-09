@@ -66,9 +66,21 @@ def tool_call(name, arguments):
     return {"type": "function", "function": {"name": name, "arguments": arguments}}
 
 
+def tool_parameters(schema: dict) -> dict:
+    definitions = schema.get("$defs", {})
+    properties = {}
+    for name, field in schema["properties"].items():
+        reference = field.get("$ref", "").removeprefix("#/$defs/")
+        # Ollama's tool parser reads the type on the parameter itself.
+        properties[name] = definitions.get(reference, {}) | field
+    return schema | {"properties": properties}
+
+
 def dialogue_messages(request: DialogueInput) -> list[dict]:
     instructions = request.instructions + (
-        "\n需要工具时，每次只调用一个。已经有工具结果时据此继续，不要重复已完成的操作。"
+        "\n需要工具时，每次只调用一个。对象类型参数直接传 JSON 对象。"
+        "\n已经有工具结果时据此继续，不要重复已完成的操作。只有工具确认成功才能说操作已完成。"
+        "画像工具的 status 为 accepted 才代表已保存，有 error 或 status 为 rejected 时，修正后重试或如实说明失败。"
         "\n最终回复使用用户的语言，直接给出文字。用户消息开头的 chat 编号可作为画像依据。"
     )
     if request.summary:
@@ -148,7 +160,7 @@ class OllamaProvider:
 
     async def dialogue(self, request: DialogueInput) -> AsyncGenerator[Call[DialogueOutput], None]:
         tools = [{"type": "function", "function": {
-            "name": spec["name"], "description": spec["description"], "parameters": spec["arguments"],
+            "name": spec["name"], "description": spec["description"], "parameters": tool_parameters(spec["arguments"]),
         }} for spec in request.tools]
         yield await self.request(dialogue_messages(request), dialogue_output, tools=tools)
 

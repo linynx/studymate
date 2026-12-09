@@ -32,7 +32,8 @@ TOOLS = {
     "propose_profile": (
         ProposalTool,
         "提议新增、修改或淘汰画像。只有对方明确要求记住、修改或忘掉时才填 user，否则填 chat。"
-        "依据包含具体记录编号。当前对话的用户消息编号见下文。",
+        "新增或修改时 proposal 必须包含正文 text 和分类 category（习惯用 habit，偏好用 preference，事实用 fact）。"
+        "依据 evidence 包含具体记录编号，sample_count 是实际样本数。当前对话的用户消息编号见下文。",
     ),
     "start_study": (StartInput, "开始一段学习。目标分钟数和一句小目标可省略。"),
     "end_study": (Payload, "结束当前学习会话。"),
