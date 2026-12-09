@@ -10,7 +10,13 @@
 uv run --locked sm chat
 ```
 
-若服务使用其他端口，给 `sm chat` 传入相同的 `--port`。回复期间按 Ctrl+C 可取消当轮。部署文字对话和段后整理时，应安装并登录 Codex CLI。服务配置的 `model` 省略时使用后端默认值，`reasoning_effort` 默认为 `low`，`model_timeout_seconds` 默认为 120。开始会话省略目标时使用 `default_goal_minutes`（默认 45），记录的 `goal_source` 为 `default`。
+若服务使用其他端口，给 `sm chat` 传入相同的 `--port`。回复期间按 Ctrl+C 可取消当轮。开始会话省略目标时使用 `default_goal_minutes`（默认 45），记录的 `goal_source` 为 `default`。
+
+### 文字后端
+
+`text_backend` 默认为 `"ollama"`，用于会后小结、画像提议和文字对话。省略 `text_ollama_model` 和 `text_ollama_url` 时，分别沿用 `voice_llm_model` 和 `voice_llm_url`（默认 `qwen3.5:9b` 和 `http://127.0.0.1:11434`）。模型与地址可分别覆盖。文字对话要求 Ollama 模型支持工具调用。
+
+设置 `text_backend = "codex_cli"` 使用已安装并登录的 Codex CLI。`model` 省略时使用 CLI 默认模型，`reasoning_effort` 默认为 `low`。`model`、`reasoning_effort` 和 `model_stderr_lines` 仅用于 Codex CLI。`model_timeout_seconds` 默认为 120，分别限制每次 Codex 或 Ollama 调用。Codex 在启动时不可用或单次调用失败时，由本机 Ollama 接续，回退调用有自己的超时。小结与聊天分别报告模型错误。 [状态和错误码](dashboard-service-contract.md#文字对话)
 
 ## 输入与运行模式
 

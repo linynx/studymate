@@ -11,6 +11,7 @@ StudyMate 由桌上的两块板和电脑上的一个本机服务组成。主板�
 | 决策 | [`fast_decisions.py`](../src/studymate/agent/fast_decisions.py)、[`decision_model.py`](../src/studymate/agent/decision_model.py)、[`policy.py`](../src/studymate/agent/policy.py) | 硬规则、XGBoost 底座和规则评分 |
 | 个人适配器 | [`personal_adapter.py`](../src/studymate/agent/personal_adapter.py)、[`adapter_store.py`](../src/studymate/agent/adapter_store.py) | 从反馈构建标注，拟合候选，回放闸门，版本管理与对照 |
 | 会话与记忆 | [`session_records.py`](../src/studymate/agent/session_records.py)、[`memory.py`](../src/studymate/agent/memory.py)、[`profile.py`](../src/studymate/agent/profile.py) | 结构化会话记录、会后小结、有依据的画像 |
+| 文字模型与对话 | [`model.py`](../src/studymate/agent/model.py)、[`ollama.py`](../src/studymate/agent/ollama.py)、[`chat.py`](../src/studymate/agent/chat.py) | 文字后端路由、结构化输出、对话历史与工具校验 |
 | 设备 | [`devices.py`](../src/studymate/agent/devices.py)、[`actions.py`](../src/studymate/agent/actions.py)、[`taps.py`](../src/studymate/agent/taps.py)、[`camera_relay.py`](../src/studymate/agent/camera_relay.py) | 板端轮询、动作下发与回执、拍打读取、共享视频转发 |
 | 语音 | [`voice_*.py`](../src/studymate/agent/) | 收音、语音活动检测、识别、意图、连续对话和语音合成 |
 | 本机感知 | [`perception/`](../perception/) | 视频来源、姿态与人脸关键点、身份登记、校准、表情和预览，由服务托管为子进程 |
@@ -73,6 +74,12 @@ flowchart LR
 
 语音链路全部可在本机运行：Silero VAD 分段，Parakeet 识别，all-MiniLM-L6-v2 句向量把英文指令匹配到意图，低置信度时由本机 Ollama 判定。确定的指令由服务直接执行，例如开始、暂停、继续、结束会话和切换模式。自由回复交给本机 Ollama 模型，只提供查询类工具，会话状态只能由明确的指令改变。 [语音](voice.md)
 
+语音或面板结束当前会话后，服务保存会话。语音结束指令在答复中播报基于会话统计的收尾小结。面板结束在日常 live 模式、语音启用且主板在线并已配置动作令牌时触发同一播报。最后一句播放成功后，主板抬手、往复挥动三次并复位，专注和陪伴模式均适用。如果播放未完成或会话已经切换，服务跳过挥手。 [收尾播报](voice.md#结束会话)
+
+### 本机文字后端
+
+默认由本机 Ollama 的 `/api/chat` 处理文字对话、双语小结和画像提议。结构化调用使用 JSON schema，服务按原有约束校验小结、画像正文和依据。文字对话每步执行至多一个工具，工具参数先由服务校验，结果随对话历史传给模型。较早的轮次压缩成摘要。可选 Codex CLI 使用同一套结构与工具校验，调用失败时切换到本机 Ollama。 [文字后端配置](development.md#文字后端)
+
 ### 设备鉴权、回执、幂等与去重
 
 主板动作请求带令牌和动作 ID。令牌由 `sm devices find` 生成，经 USB 同步到两块板和本机私有配置，无效令牌返回 HTTP 401。主板对当前开机最近 32 个已结束的 ID 和正在执行的 ID 去重，已知 ID 始终返回原状态。请求或应答丢失时，服务按 ID 查询回执，对未知 ID 可登记一个 `expired` 回执。主板一次只驱动一种输出，驱动关闭失败时封锁新的物理输出，传感器和状态读取照常。拍打事件按开机 ID 和序号读取，服务持久化处理游标并去重。面板手动动作可带 `request_id` 作为幂等键。 [主板动作](../firmware/README.md#主板动作) · [动作与回执](dashboard-service-contract.md#动作与回执)
@@ -88,6 +95,8 @@ flowchart LR
 ### 降级与恢复
 
 决策模型或依赖不可用时，服务使用规则评分，`GET /health` 报告实际后端和原因。共享视频转发在上游断开后自动重连，并用完整帧看门狗检测停滞。摄像头板按连接时长和芯片温度主动结束视频并冷却。板子离线时环境读数视为缺失，恢复联网后继续采集。
+
+文字后端无法生成有效的会后小结时，服务从记录统计生成双语模板。文字对话失败时，SSE 以 `chat_error` 结束当轮并提供错误码。 [服务契约](dashboard-service-contract.md#文字对话)
 
 ## 接入与存储
 

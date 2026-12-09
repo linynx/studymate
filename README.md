@@ -48,7 +48,7 @@ StudyMate is a plush on the desk and a service on the laptop. It reads your focu
 | 02 · Focus | It watches, and stays quiet. | Local perception recognizes you and tracks focus. Hard rules hold every reminder until a pause. |
 | 03 · Break | It reads the air. | When CO₂ builds up, it suggests opening a window at the next pause. |
 | 04 · Recall | It remembers. | Ask how long you studied. It answers from your own session records. |
-| 05 · Wrap-up | It knows when to stop. | At your goal, it can suggest wrapping up at the next pause; in Buddy mode the arm rises. It summarizes the session and saves it to your study log. |
+| 05 · Wrap-up | It knows when to stop. | At your goal, it can suggest wrapping up at the next pause. End the session by voice or from the panel to save it to your study log. In daily use with voice playback available, it reads out the recap. After the final sentence plays, the plush waves three times in either interaction mode. |
 
 ## Highlights
 
@@ -111,7 +111,7 @@ Two interaction modes share the same decisions. In Focus, reminders appear as OL
 
 ## Quick start
 
-Requirements: uv, Python 3.12+, Node.js 20+ and FFmpeg. On macOS, XGBoost needs `libomp`. Session summaries and text chat use the Codex CLI, installed and logged in. Run all commands from the repository root.
+Install uv, Python 3.12+, Node.js 20+, FFmpeg and Ollama. Start Ollama and run `ollama pull qwen3.5:9b`. On macOS, XGBoost needs `libomp`. Run the StudyMate commands from the repository root.
 
 1. Wire the boards and flash the firmware. Put the laptop and both boards on the same Wi-Fi network. Connect both boards over USB and register them; this also provisions the action and microphone tokens. [Hardware](docs/hardware.md) · [Firmware](firmware/README.md)
 
@@ -126,7 +126,7 @@ Requirements: uv, Python 3.12+, Node.js 20+ and FFmpeg. On macOS, XGBoost needs 
    uv run --locked --extra perception python -m perception.download_models
    ```
 
-3. Copy the daily configuration, then install the speech models, Ollama and a voice back end, and build the fixed prompts. [Voice](docs/voice.md)
+3. Copy the daily configuration, then install the speech models and a voice back end, and build the fixed prompts. [Voice](docs/voice.md)
 
    ```sh
    mkdir -p data/local
@@ -192,9 +192,9 @@ Full bill of materials, pin-by-pin wiring and power: [Hardware](docs/hardware.md
 
 Camera frames, face crops and microphone audio are processed in memory. Enrollment keeps one face embedding and its metadata, with file permissions `0600`. Study events, session records, the profile, adapter versions, conversation transcripts and spoken replies can be written to the local SQLite database. Frames, recordings, screen content, keystrokes and window titles are not.
 
-Two paths send data off the laptop, and both follow your configuration:
+Session summaries, profile proposals and text chat run through local Ollama by default. Their data stays on the laptop. Two optional configurations send data off the laptop.
 
-- Session summaries, profile proposals and text chat run through the Codex CLI, which sends the session records and context each task needs to a cloud model. These tasks run only when the Codex CLI is installed and logged in.
+- If you select the Codex CLI for text tasks, it sends the session records and context each task needs to a cloud model. [Text back ends](docs/development.md#文字后端)
 - The optional OpenAI voice configuration sends the question audio or its transcript, plus recent conversation context, to the realtime API. The default local voice configuration sends nothing. [Voice](docs/voice.md)
 
 Decisions, perception, identity verification and the default voice pipeline stay on the laptop.

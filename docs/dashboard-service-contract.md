@@ -28,6 +28,8 @@
 
 `decision_backend` 是快循环后端，值为 `xgboost` 或 `rules`。`decision_model_version` 返回当前使用的底座 `"mvp"` 或个人版本（如 `"mvp+p4"`），规则后端为 `null`。`decision_fallback_reason` 在模型加载成功时为 `null`，回退规则时会返回原因，例如 `"model_missing"` 或 `"xgboost_unavailable"`。这些字段与对话的 `model_backend` 独立。
 
+`model_backend` 和 `model` 是文字任务启动时选定或最近完成的模型调用实际使用的后端和模型。后端为 `ollama`、`codex_cli` 或显式使用 `--fake` 时的 `fake`。使用 Codex CLI 默认模型时 `model` 为 `null`。`model_fallback_reason` 记录切换到 Ollama 的原因，例如 `codex_unavailable`、`codex_not_logged_in`、`codex_exit`、`codex_timeout` 或 `codex_invalid_output`。显式使用 `--fake` 时为 `forced`，正常使用所选后端时为 `null`。`model_error` 是启动检查或最近一次文字调用最终失败的诊断码，成功后恢复为 `null`。两种后端均失败时，`model_backend` 和 `model` 指向最后尝试的 Ollama，`model_fallback_reason` 保留 Codex 的错误，`model_error` 记录 Ollama 的错误。
+
 `base_retrain_suggested` 默认是 `false`。`base_retrain_reasons` 在连续五次有新增标注的回放里损失未改善时包含 `replay_loss_not_improved`，在连续五次更新后生效的适配参数达到约束上限时包含 `adapter_at_constraint`。两个条件独立。
 
 `GET /health` 的 `voice` 始终是对象，包括语音关闭、依赖或模型缺失、正在加载的情形。面板可直接读取其内部状态字段。
@@ -40,6 +42,10 @@
   "epoch": "…",
   "seq": 1,
   "latest_event_seq": 1,
+  "model_backend": "ollama",
+  "model": "qwen3.5:9b",
+  "model_fallback_reason": null,
+  "model_error": null,
   "decision_backend": "xgboost",
   "decision_model_version": "mvp",
   "decision_fallback_reason": null,
@@ -208,7 +214,7 @@ SSE `decision_model_changed` 事件的 `data` 为 `{"version":"mvp+p2","ordinal"
 
 `GET /records`、`GET /records/{session_id}` 和 `POST /records/{session_id}/recompute` 返回的 `SessionRecord.summary` 包含中文 `summary` 和 `summary_en`（字符串或 `null`）。SSE 的 `session_record` 事件在 `data.summary` 中返回相同字段。没有英文小结时，`summary_en` 为 `null`。重算复用已保存的小结。
 
-模型在同一次结构化调用中生成中英文小结和画像提议。两种语言均陈述同一段记录中的事实。中文模型小结最多 120 字，模型和模板生成的英文小结最多 30 个词。模型返回的英文超限时保留上限内开头的完整句子。如果首句已超限，采用模型的中文小结与画像提议，英文小结使用模板。模型失败或小结校验失败时，使用从同一组统计数据生成的双语模板。
+默认由本机 Ollama 在同一次结构化调用中生成中英文小结和画像提议。两种语言均陈述同一段记录中的事实。中文模型小结最多 120 字，模型和模板生成的英文小结最多 30 个词。模型返回的英文超限时保留上限内开头的完整句子。如果首句已超限，采用模型的中文小结与画像提议，英文小结使用模板。模型失败或小结校验失败时，使用从同一组统计数据生成的双语模板，`method` 为 `template`，`error` 为原因码。
 
 `SessionRecord.profile_proposals` 以及 `POST /profile/proposals`、`PATCH /profile/{entry_id}`、`DELETE /profile/{entry_id}` 的响应都使用 `ProposalResult`。`status` 为 `accepted` 或 `rejected`。接受的提议使用以下 `action` 值，面板直接使用该字段显示结果。
 
@@ -646,6 +652,12 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 整组的设备预检仅在主板未配置、离线或三个输出都未初始化时拒绝，返回 HTTP 409 及 `{"detail":{"code":"board_unconfigured"}}`、`board_offline` 或 `not_initialized` 对应的错误码。单独测试某个输出时，未初始化或忙碌的预检也可返回 409。手动触发最小间隔为 3000 毫秒，触发过密时在下发前返回 HTTP 429 与 `{"detail":{"code":"rate_limited","retry_after_ms":3000}}`，等待时长以实际响应为准。
 
 自动动作只在 live 模式触发。发送顺序为显示、手势、提示音，以及可选的语音。普通提醒出队前重新检查原会话、停顿和 20 秒的派发有效期。板端相对有效期为 30 秒。`timeout_ms` 是服务从记录请求到必须给出结果的最长时间，显示、手势及提示音为 20 秒，语音为 30 秒。单次 HTTP 3 秒无响应也会记为超时。`accepted` 后每 250 ms 查询最终回执。超时会保留待确认的板端动作 ID，服务重启也会查询该 ID。同一物理请求不会重发。手动测试可以在 baseline 模式调用。
+
+## 文字对话
+
+`POST /chat` 接受 `{"message":"..."}`，返回文字对话 SSE 和 `X-StudyMate-Turn-ID` 响应头。`GET /chat/turns/{turn_id}/events` 可续接当轮，`POST /chat/turns/{turn_id}/cancel` 取消正在运行的轮次。事件包括 `chat_start`、`chat_tool_call`、`chat_tool_result` 和 `chat_text`，并以 `chat_end`、`chat_cancel` 或 `chat_error` 终止。
+
+默认使用本机 Ollama。模型返回工具请求时，服务校验参数并执行，每轮执行次数受 `max_tool_rounds` 限制，超出后以 `tool_loop_limit` 结束。Ollama 服务或模型不可用时，`chat_error.data.code` 为 `ollama_unavailable`。超时返回 `ollama_timeout`，输出无效返回 `ollama_invalid_output`，生成响应报告错误时返回 `ollama_generation_failed`。模型不支持工具或指向 Ollama 云端模型时，分别返回 `ollama_tools_unsupported` 或 `ollama_local_model_required`。指定 Codex CLI 时，失败的模型调用由 Ollama 接续，健康状态记录回退原因。 [文字后端配置](development.md#文字后端)
 
 ## 语音播报与回应
 

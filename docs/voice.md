@@ -48,7 +48,7 @@ uv run --locked sm voice selftest --service-config data/local/voice-service.toml
 自由语音对话和固定播报分别由 `voice_llm` 和 `voice_provider` 控制。
 
 - **可选 OpenAI 配置** `voice_llm = "openai_realtime"`、`voice_provider = "openai"`。`voice_realtime_input` 默认 `"audio"`，把问句音频发送给 OpenAI。选择 `"text"` 时，由本机 Parakeet 把问句转成文字后发送。这两种模式均使用实时接口生成 `marin` 语音，最近最多六条本地对话消息和按需工具结果也会发送。录音不落盘，转写和已播放的回复保存在本机对话记录。
-- **本机方案** `voice_llm = "ollama"`、`voice_provider = "voicestudio"`。运行 `ollama pull qwen3.5:9b`，安装 VoiceStudio 并保存声线，再运行 `sm voice build --provider voicestudio --service-config data/local/voice-service.toml`。默认模型 `qwen3.5:9b`，回环地址 `http://127.0.0.1:11434`。动态回复使用本机配置的 `voice_name` 和 `voice_dialogue_steps`（默认 8），固定句使用 `voice_steps`（默认 16）。VoiceStudio 后端由服务隔离启动并在退出时关闭。
+- **本机方案** `voice_llm = "ollama"`、`voice_provider = "voicestudio"`。按快速开始准备 Ollama，安装 VoiceStudio 并保存声线，再运行 `sm voice build --provider voicestudio --service-config data/local/voice-service.toml`。默认模型 `qwen3.5:9b`，回环地址 `http://127.0.0.1:11434`。动态回复使用本机配置的 `voice_name` 和 `voice_dialogue_steps`（默认 8），固定句使用 `voice_steps`（默认 16）。VoiceStudio 后端由服务隔离启动并在退出时关闭。 [快速开始](../README.zh-CN.md#快速开始)
 
 在面板上按住说话，也可以在终端启动录音。
 
@@ -57,6 +57,10 @@ uv run --locked sm voice talk --service-config data/local/voice-service.toml
 ```
 
 终端命令启动录音后按 Enter 结束，也可分开调用 `sm voice start` 和 `sm voice stop`。对话在基线与正式模式均可开启。 [语音对话契约](dashboard-service-contract.md#自由语音对话)
+
+### 结束会话
+
+用语音结束学习时，回复播报统计得到的有效学习时长和休息情况。面板结束会话在 live 模式、语音启用且主板可用时播报同样的小结。最后一句播放成功后，主板抬手、往复挥动三次并复位。专注和陪伴模式均可触发。会话记录另行保存模型生成的会后小结。 [会话小结契约](dashboard-service-contract.md#会话小结与画像提议)
 
 ## 配置
 
@@ -81,6 +85,8 @@ uv run --locked sm voice talk --service-config data/local/voice-service.toml
 | `voice_conversation_tail_ms` | `200`（本地连续对话在端点后送给识别器的额外音频，毫秒） |
 
 连续语音对话默认使用本机 Silero、Parakeet、`voice_llm_model` 和 VoiceStudio，使用配置的 `voice_name` 和 `voice_dialogue_steps`。`voice_provider = "kokoro"` 可切换至本机 Kokoro。本机 Ollama 模型需支持工具调用。可选 OpenAI Realtime 配置使用 `voice_realtime_model` 与 `voice_realtime_voice`。接口和状态见 [连续语音对话契约](dashboard-service-contract.md#连续语音对话)。
+
+文字后端默认沿用 `voice_llm_model` 和 `voice_llm_url`，并可独立配置。关闭语音不影响文字后端。 [文字后端配置](development.md#文字后端)
 
 可选的 `voice_voicestudio_words_per_second` 按英语词数为 VoiceStudio 估算目标时长，限制在 1 至 8 秒。它用于本地动态回复和离线播报缓存。省略时由 VoiceStudio 决定时长。修改该值后用同一份服务配置重新运行 `sm voice build --provider voicestudio`。
 

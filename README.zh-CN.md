@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#成片">成片</a> ·
+  <a href="#视频">视频</a> ·
   <a href="#工作方式">工作方式</a> ·
   <a href="#评估结果">评估结果</a> ·
   <a href="#快速开始">快速开始</a> ·
@@ -23,13 +23,13 @@
 
 StudyMate 由桌上的一个玩偶和电脑上的一个本机服务组成。它从电脑摄像头和键鼠活动读取学习状态，从 CO₂ 传感器读取空气，并对照目标时长记录已学时长。在自然停顿时，它决定建议短休、开窗通风、收尾，或者保持安静。实时决策在电脑本机完成。每段会话结束后，个人适配器从你的回应中学习，只有在历史回放中打扰更少时才上线。
 
-## 成片
+## 视频
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=rjbqR2Djkjc"><img src="docs/readme/film.png" alt="观看成片（2:56）" width="100%"></a>
+  <a href="https://www.youtube.com/watch?v=rjbqR2Djkjc"><img src="docs/readme/film.png" alt="观看视频（2:56）" width="100%"></a>
 </p>
 
-<p align="center"><a href="https://www.youtube.com/watch?v=rjbqR2Djkjc">观看成片（2:56）</a></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=rjbqR2Djkjc">观看视频（2:56）</a></p>
 
 ## 一次学习会话
 
@@ -48,7 +48,7 @@ StudyMate 由桌上的一个玩偶和电脑上的一个本机服务组成。它�
 | 02 · 专注 | It watches, and stays quiet. | 本机感知认出你并跟踪专注状态。硬规则让所有提醒等到停顿。 |
 | 03 · 休息 | It reads the air. | CO₂ 升高时，在下一次停顿建议开窗。 |
 | 04 · 回顾 | It remembers. | 问它今天学了多久，它从你自己的会话记录回答。 |
-| 05 · 收尾 | It knows when to stop. | 到达目标后，可在下一次停顿建议收尾，陪伴模式下手臂抬起。它总结本段会话并存入学习记录。 |
+| 05 · 收尾 | It knows when to stop. | 到达目标后，可在下一次停顿建议收尾。用语音或面板结束会话后，本段会话存入学习记录。日常使用中，语音可播放时会播报本次小结，最后一句播完后，玩偶在专注和陪伴模式下都会挥手三次告别。 |
 
 ## 核心能力
 
@@ -111,7 +111,7 @@ flowchart LR
 
 ## 快速开始
 
-准备 uv、Python 3.12 或更高版本、Node.js 20 或更高版本和 FFmpeg。macOS 上运行 XGBoost 需要 `libomp`。会后小结和文字对话使用已安装并登录的 Codex CLI。以下命令在仓库根目录执行。
+准备 uv、Python 3.12 或更高版本、Node.js 20 或更高版本、FFmpeg 和 Ollama。启动 Ollama 后运行 `ollama pull qwen3.5:9b`。macOS 上运行 XGBoost 需要 `libomp`。以下 StudyMate 命令在仓库根目录执行。
 
 1. 按接线表连接两块板并部署固件，把电脑和两块板接入同一 Wi-Fi。用 USB 连接两块板并登记，这一步同时配置动作和麦克风令牌。 [硬件](docs/hardware.md) · [固件](firmware/README.md)
 
@@ -126,7 +126,7 @@ flowchart LR
    uv run --locked --extra perception python -m perception.download_models
    ```
 
-3. 复制日常配置，再安装识别模型、Ollama 和语音合成后端，构建固定播报。 [语音](docs/voice.md)
+3. 复制日常配置，再安装识别模型和语音合成后端，构建固定播报。 [语音](docs/voice.md)
 
    ```sh
    mkdir -p data/local
@@ -192,9 +192,9 @@ flowchart LR
 
 摄像头画面、人脸裁剪和麦克风音频只在内存中处理。本人登记只保存一份人脸特征向量和登记元数据，文件权限为 `0600`。学习事件、会话记录、画像、适配器版本、对话转写和已播放的回复可写入本机 SQLite，画面、录音、屏幕内容、按键内容和窗口标题不写入。
 
-数据离开电脑的路径有两条，都由配置决定：
+会后小结、画像提议和文字对话默认由本机 Ollama 运行，数据留在电脑本机。两种可选配置会向外部发送数据。
 
-- 会后小结、画像提议和文字对话经 Codex CLI 运行，Codex CLI 把任务所需的会话记录和上下文发送给云端模型。这些任务只在 Codex CLI 已安装并登录时运行。
+- 文字任务选用 Codex CLI 时，该后端把任务所需的会话记录和上下文发送给云端模型。 [文字后端](docs/development.md#文字后端)
 - 可选的 OpenAI 语音配置把问句音频或其转写以及近期对话上下文发送给实时接口。默认的本机语音配置不外发。 [语音](docs/voice.md)
 
 决策、感知、身份核对和默认语音链路都留在电脑本机。
