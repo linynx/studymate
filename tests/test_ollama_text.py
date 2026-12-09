@@ -215,7 +215,7 @@ def test_slow_ollama_finishes_with_cancel_or_timeout(ollama, cancel):
 
 def test_codex_call_failure_falls_back_and_health_tracks_latest_route(ollama, monkeypatch):
     monkeypatch.setattr("studymate.agent.model.shutil.which", lambda _: "/test/codex")
-    failures = deque([True, True, False])
+    failures = deque([True, True, True, False])
 
     async def run_codex(argv, *_):
         if argv[1] == "login":
@@ -230,7 +230,7 @@ def test_codex_call_failure_falls_back_and_health_tracks_latest_route(ollama, mo
 
     async def run():
         config = settings(ollama, text_backend="codex_cli", model="codex-test")
-        ollama.replies.extend([response('{"text":"Ollama structured output."}'), (503, {})])
+        ollama.replies.extend([response('{"text":"Ollama structured output."}'), response("Local reply."), (503, {})])
         app = create_app(":memory:", settings=config)
         async with app.router.lifespan_context(app), httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test",
@@ -242,6 +242,9 @@ def test_codex_call_failure_falls_back_and_health_tracks_latest_route(ollama, mo
             assert await health() == ("codex_cli", "codex-test", None, None)
             summary = await app.state.service.model.structured("Summarize", MemoryText)
             assert summary.value.text == "Ollama structured output."
+            assert await health() == ("ollama", "local-test", "codex_exit", None)
+            local = await client.post("/chat", json={"message": "Fall back"})
+            assert '"kind":"chat_end"' in local.text and "Local reply." in local.text
             assert await health() == ("ollama", "local-test", "codex_exit", None)
             failed = await client.post("/chat", json={"message": "Unavailable"})
             assert '"kind":"chat_error"' in failed.text and '"code":"ollama_unavailable"' in failed.text

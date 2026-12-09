@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 from threading import Event
@@ -23,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def simulated_board_readings(monkeypatch):
+    if find_spec("xgboost") is None:
+        pytest.skip("install the model extra to test the daily XGBoost loop")
     event = devices.Reading.event
     monkeypatch.setattr(devices.Reading, "event", lambda self, now: event(self, now) | {"data_origin": "simulated"})
 
