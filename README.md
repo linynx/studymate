@@ -53,11 +53,11 @@ StudyMate is a plush on the desk and a service on the laptop. It reads your focu
 ## Highlights
 
 - **Decisions run on the laptop.** Hard rules gate every decision. An XGBoost base model then scores five actions. The model file is 583,563 bytes. [Model selection](docs/model-selection.md)
-- **A personal adapter, behind a replay gate.** After each session, the service fits a linear offset and a residual tree on your valid feedback. A candidate goes live only if, replayed on your past feedback, neither weighted log loss nor false interruptions increase. Every version can be compared and rolled back. [Architecture](docs/architecture.md#个人适配器与回放闸门)
+- **A personal adapter, behind a replay gate.** After each session, the service fits a linear offset and a residual tree on your valid feedback. A candidate goes live only if, replayed on your past feedback, neither weighted log loss nor false interruptions increase. Every version can be compared and rolled back. [Architecture](docs/architecture.md#personal-adapter-and-replay-gate)
 - **Local perception that knows it is you.** MediaPipe pose and face landmarks give the activity state. YuNet and SFace verify identity. Enrollment stores one face embedding, written atomically with `0600` permissions. [Perception](docs/perception.md)
 - **A local voice pipeline.** Silero VAD segments speech, Parakeet transcribes it, and sentence embeddings map English commands to intents. Low-confidence intents and free replies go to a local Ollama model. Free replies get read-only tools, so only explicit commands change a session. [Voice](docs/voice.md)
-- **Authenticated, acknowledged, idempotent device output.** Every board action carries a token and an action ID. The main board deduplicates recent IDs and reports a receipt for each. The host recovers lost requests by ID, and the board drives one output at a time. [Firmware](firmware/README.md#主板动作)
-- **Live events that resume.** Inputs are deduplicated by `event_id`. Every live event carries an `epoch` and a strictly increasing `seq`. The panel reconnects from its last `seq`, and a stale `epoch` gets HTTP 409 so the panel rebuilds from a fresh snapshot. [Service contract](docs/dashboard-service-contract.md#探针和心跳)
+- **Authenticated, acknowledged, idempotent device output.** Every board action carries a token and an action ID. The main board deduplicates recent IDs and reports a receipt for each. The host recovers lost requests by ID, and the board drives one output at a time. [Firmware](firmware/README.md#main-board-actions)
+- **Live events that resume.** Inputs are deduplicated by `event_id`. Every live event carries an `epoch` and a strictly increasing `seq`. The panel reconnects from its last `seq`, and a stale `epoch` gets HTTP 409 so the panel rebuilds from a fresh snapshot. [Service contract](docs/dashboard-service-contract.md#probes-and-heartbeats)
 - **Privacy by construction.** Camera frames, face crops and microphone audio are processed in memory. The database stores no frames, recordings, screen content, keystrokes or window titles. [Privacy](#privacy)
 
 ## How it works
@@ -194,7 +194,7 @@ Camera frames, face crops and microphone audio are processed in memory. Enrollme
 
 Session summaries, profile proposals and text chat run through local Ollama by default. Their data stays on the laptop. Two optional configurations send data off the laptop.
 
-- If you select the Codex CLI for text tasks, it sends the session records and context each task needs to a cloud model. [Text back ends](docs/development.md#文字后端)
+- If you select the Codex CLI for text tasks, it sends the session records and context each task needs to a cloud model. [Text back ends](docs/development.md#text-back-ends)
 - The optional OpenAI voice configuration sends the question audio or its transcript, plus recent conversation context, to the realtime API. The default local voice configuration sends nothing. [Voice](docs/voice.md)
 
 Decisions, perception, identity verification and the default voice pipeline stay on the laptop.
