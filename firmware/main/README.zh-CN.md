@@ -1,3 +1,5 @@
+[English](README.md) · 简体中文
+
 # 主板接线
 
 主板是 Adafruit Feather ESP32 V2。SCD4x 使用地址 `0x62`，SSD1306 OLED 使用 `0x3C`，共用 GPIO20（SCL）与 GPIO22（SDA）。总线为 100 kHz，二者均使用 3.3 V 和共地。SCD4x 使用约 5 秒一组的周期测量，每个 16 位字都检查 Sensirion CRC‑8。

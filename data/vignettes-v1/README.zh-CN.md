@@ -1,3 +1,5 @@
+[English](README.md) · 简体中文
+
 # vignettes-v1 合成情景卡
 
 60 张合成情景卡片由同一人逐张标注，用于模型初筛。

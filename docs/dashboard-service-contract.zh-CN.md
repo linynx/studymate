@@ -1,6 +1,8 @@
+[English](dashboard-service-contract.md) · 简体中文
+
 # 开发面板服务契约
 
-本文规定本机服务与开发面板之间的 HTTP 接口和 SSE 事件，包括字段、空值、返回码、幂等键和断线续接规则。以下示例展示响应节选。模块关系见 [架构](architecture.md)。
+本文规定本机服务与开发面板之间的 HTTP 接口和 SSE 事件，包括字段、空值、返回码、幂等键和断线续接规则。以下示例展示响应节选。模块关系见 [架构](architecture.zh-CN.md)。
 
 ## 状态和来源
 
@@ -580,7 +582,7 @@ OLED、舵机和扬声器的 `placeholder` 为 `false`，`value` 和 `stale_afte
 
 摄像头板的 `/status` 返回 `has_viewer`。有观看者时，或相邻两次轮询间 `frames_sent` 增加时，`camera_frame` 为 `valid`，`ts_ms` 为最近帧的时间，帧龄超过 25 秒变为 `stale`。无人观看时为 `idle`，`ts_ms` 取最近一次成功读到 `camera_ok: true` 的时间。摄像头板开机后由首个观看者触发采集，首次确认前 `camera_ok` 和空闲信号的 `ts_ms` 为 `null`。如果 `camera_ok` 为 `false`，则为 `sensor_missing`。空闲时 `last_ts_ms` 仍保留实际最近一帧的时间。
 
-Arduino 固件的设备行在 `camera` 对象中返回板上 `/status` 的麦克风及保护数据。字段为 `mic_ok`、`mic_has_listener`、`mic_sample_rate`、`audio_bytes_sent`、`audio_port`、`chip_temp_c`、`stream_seconds`、`last_stream_end` 和 `reset_reason`。其他设备的 `camera` 为 `null`。 [Arduino 固件接口](../firmware/camera/README.md)
+Arduino 固件的设备行在 `camera` 对象中返回板上 `/status` 的麦克风及保护数据。字段为 `mic_ok`、`mic_has_listener`、`mic_sample_rate`、`audio_bytes_sent`、`audio_port`、`chip_temp_c`、`stream_seconds`、`last_stream_end` 和 `reset_reason`。其他设备的 `camera` 为 `null`。 [Arduino 固件接口](../firmware/camera/README.zh-CN.md)
 
 设备读数的 `data_origin` 为 `real`，文件回放感知的 `data_origin` 为 `replay`。`source` 在有对应的 `/health.sources` 项时返回该名称。面板按 `device_id` 和 `signal_id` 识别信号行。
 
@@ -643,7 +645,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 单项手动动作可同时传入对应参数。`oled` 接受 `display`（`lines` 最多两行，每行最多 16 个可打印 ASCII 字符，`hold_s` 为 1–60 秒）。`servo` 接受 `gesture`（`raise_hand` 的 `hold_s` 为 0–10 秒，`wave` 使用固定节奏）。`speaker` 接受 `sound`（`name` 为 `chime`，`volume` 为 0–1）。参数与目标不匹配或数值越界时返回 422。`GET /dashboard/config` 的 `manual_actions_configured` 仅表示服务是否持有动作口令。设备在线、输出就绪和板端回执分别由设备状态和动作记录展示。
 
-屏幕表情用 `{"target":"oled","expression":"blink"}`。可选值见[主板 OLED 表情](../firmware/README.md#主板-oled-表情)。在手动测试接口中，表情与 `display` 文字参数互斥，时长固定为 3 秒。动作记录的 `kind` 为 `display`，`detail` 格式为 `expression:<值>`。服务发送到主板的 `display` 动作可以同时携带 `lines` 与 `expression`。
+屏幕表情用 `{"target":"oled","expression":"blink"}`。可选值见[主板 OLED 表情](../firmware/README.zh-CN.md#主板-oled-表情)。在手动测试接口中，表情与 `display` 文字参数互斥，时长固定为 3 秒。动作记录的 `kind` 为 `display`，`detail` 格式为 `expression:<值>`。服务发送到主板的 `display` 动作可以同时携带 `lines` 与 `expression`。
 
 手动测试可附上 `request_id`，例如 `{"target":"all","request_id":"panel-test_1"}`。它必须是 1–64 个 ASCII 字母、数字、下划线或连字符组成的字符串。服务将原值保存到这组产生的每条动作记录，并通过测试成功响应的 `actions`、`GET /dashboard/actions` 和请求及回执两条 `action_result` 返回。未传时或由决策触发时返回 `null`。
 
@@ -657,7 +659,7 @@ SSE 中的三个输出字段是发布该事件时的动作组快照。动作列�
 
 `POST /chat` 接受 `{"message":"..."}`，返回文字对话 SSE 和 `X-StudyMate-Turn-ID` 响应头。`GET /chat/turns/{turn_id}/events` 可续接当轮，`POST /chat/turns/{turn_id}/cancel` 取消正在运行的轮次。事件包括 `chat_start`、`chat_tool_call`、`chat_tool_result` 和 `chat_text`，并以 `chat_end`、`chat_cancel` 或 `chat_error` 终止。
 
-默认使用本机 Ollama。模型返回工具请求时，服务校验参数并执行，每轮执行次数受 `max_tool_rounds` 限制，超出后以 `tool_loop_limit` 结束。Ollama 服务或模型不可用时，`chat_error.data.code` 为 `ollama_unavailable`。超时返回 `ollama_timeout`，输出无效返回 `ollama_invalid_output`，生成响应报告错误时返回 `ollama_generation_failed`。模型不支持工具或指向 Ollama 云端模型时，分别返回 `ollama_tools_unsupported` 或 `ollama_local_model_required`。指定 Codex CLI 时，失败的模型调用由 Ollama 接续，健康状态记录回退原因。 [文字后端配置](development.md#文字后端)
+默认使用本机 Ollama。模型返回工具请求时，服务校验参数并执行，每轮执行次数受 `max_tool_rounds` 限制，超出后以 `tool_loop_limit` 结束。Ollama 服务或模型不可用时，`chat_error.data.code` 为 `ollama_unavailable`。超时返回 `ollama_timeout`，输出无效返回 `ollama_invalid_output`，生成响应报告错误时返回 `ollama_generation_failed`。模型不支持工具或指向 Ollama 云端模型时，分别返回 `ollama_tools_unsupported` 或 `ollama_local_model_required`。指定 Codex CLI 时，失败的模型调用由 Ollama 接续，健康状态记录回退原因。 [文字后端配置](development.zh-CN.md#文字后端)
 
 ## 语音播报与回应
 

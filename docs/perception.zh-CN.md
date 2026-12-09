@@ -1,6 +1,8 @@
+[English](perception.md) · 简体中文
+
 # 摄像头、登记与状态感知
 
-感知在本机运行，读取摄像头画面和键鼠空闲时长，输出稳定的学习状态快照。本文说明模型下载、本人登记、校准、视频来源和评估。设计理由见 [架构](architecture.md#本机感知与本人登记)。
+感知在本机运行，读取摄像头画面和键鼠空闲时长，输出稳定的学习状态快照。本文说明模型下载、本人登记、校准、视频来源和评估。设计理由见 [架构](architecture.zh-CN.md#本机感知与本人登记)。
 
 ## 服务托管与登记
 
@@ -36,7 +38,7 @@ label = "网络流"
 
 独立运行感知时，在感知命令加 `--preview-port 8766`，并在服务配置中设置 `perception_control_port = 8766`。要在面板查看预览，再设置 `video_preview_url = "http://127.0.0.1:8766/preview.mjpg"`。只需要控制时，感知可用 `--no-window --control-port 8766`。面板按来源 ID 切换。HTTP(S) 地址在清单中只显示主机、可选端口和路径。机位切换后请核对校准。
 
-摄像头板连接后可在面板选择 `device-camera`。「视频和感知」中的 XIAO 预览与采用该来源的感知进程共享服务的同一路板端连接，分别接收相同的 JPEG 帧。 [共享转发接口](dashboard-service-contract.md#xiao-视频预览)
+摄像头板连接后可在面板选择 `device-camera`。「视频和感知」中的 XIAO 预览与采用该来源的感知进程共享服务的同一路板端连接，分别接收相同的 JPEG 帧。 [共享转发接口](dashboard-service-contract.zh-CN.md#xiao-视频预览)
 
 ## 下载和安装感知模型
 
@@ -144,4 +146,4 @@ uv run --locked --extra perception python -m perception.fit_expression \
   --output data/local/expression-profile.json
 ```
 
-拟合在训练记录上搜索阈值，在验证记录上与默认阈值比较四类平均准确率。验证结果更好时才写出阈值文件，输出同时给出两组结果和逐样本混淆。启动独立感知时用 `--expression-profile data/local/expression-profile.json` 加载。 [架构中的感知设计](architecture.md#本机感知与本人登记)
+拟合在训练记录上搜索阈值，在验证记录上与默认阈值比较四类平均准确率。验证结果更好时才写出阈值文件，输出同时给出两组结果和逐样本混淆。启动独立感知时用 `--expression-profile data/local/expression-profile.json` 加载。 [架构中的感知设计](architecture.zh-CN.md#本机感知与本人登记)

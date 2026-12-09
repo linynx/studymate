@@ -1,6 +1,8 @@
+[English](hardware.md) · 简体中文
+
 # 硬件清单、接线与设备接入
 
-桌面设备由主板和摄像头板组成。本文给出硬件清单、逐引脚接线、联网、设备发现和鉴权步骤。设备输出的鉴权、回执与去重设计见 [架构](architecture.md#设备鉴权回执幂等与去重)。
+桌面设备由主板和摄像头板组成。本文给出硬件清单、逐引脚接线、联网、设备发现和鉴权步骤。设备输出的鉴权、回执与去重设计见 [架构](architecture.zh-CN.md#设备鉴权回执幂等与去重)。
 
 ## 硬件清单
 
@@ -32,13 +34,13 @@
 | 喇叭 | 两根扬声器线 | 功放 `SPK+`、`SPK−` | 两根线都接功放输出，均保持浮地 |
 | XIAO 摄像头和麦克风 | Sense 扩展板连接器 | XIAO 板对板连接器 | 扩展板内部走线。PDM 时钟 GPIO42、数据 GPIO41 |
 
-两块板各自用 USB 供电。舵机和功放用外置稳压 5 V，外置电源与 Feather 共地，正极分开。换线前先断开 USB 和外置电源。ADXL345 与 OLED 和 SCD4x 共用 I²C，地址选择端接低电平以使用 `0x53`。[固件部署与主板动作](../firmware/README.md#主板动作) · [XIAO 摄像头和麦克风](../firmware/camera/README.md#http-与-usb)
+两块板各自用 USB 供电。舵机和功放用外置稳压 5 V，外置电源与 Feather 共地，正极分开。换线前先断开 USB 和外置电源。ADXL345 与 OLED 和 SCD4x 共用 I²C，地址选择端接低电平以使用 `0x53`。[固件部署与主板动作](../firmware/README.zh-CN.md#主板动作) · [XIAO 摄像头和麦克风](../firmware/camera/README.zh-CN.md#http-与-usb)
 
 主板固件在初始化 I²C 前启用 Feather V2 的 STEMMA QT 供电。[Adafruit Feather V2 引脚说明](https://learn.adafruit.com/adafruit-esp32-feather-v2/pinouts)
 
 ## 设备联网、发现与鉴权
 
-主板 `main` 对应 Adafruit Feather ESP32 V2，负责 CO₂、温度、湿度和板上 OLED。摄像头板 `camera` 对应 Seeed XIAO ESP32-S3 Sense，按需提供 MJPEG 和经令牌鉴权的麦克风 PCM。[固件备份和部署步骤](../firmware/README.md)
+主板 `main` 对应 Adafruit Feather ESP32 V2，负责 CO₂、温度、湿度和板上 OLED。摄像头板 `camera` 对应 Seeed XIAO ESP32-S3 Sense，按需提供 MJPEG 和经令牌鉴权的麦克风 PCM。[固件备份和部署步骤](../firmware/README.zh-CN.md)
 
 两块板与电脑接入同一 Wi-Fi。示例配置用 `environment_source = "device"` 开启板端轮询，服务默认使用两块板的 mDNS 主机名。部署后用 USB 连接两块板，等板子联网后运行：
 
@@ -46,7 +48,7 @@
 uv run sm devices find
 ```
 
-`sm devices find` 把当前板端地址写入被 Git 忽略的 `data/local/devices.toml`，并重启通过 REPL 查询的 MicroPython 板以恢复开机程序。Arduino 摄像头板通过 USB CDC 查询，运行时无需重启。显式配置 `main_url`、`camera_url` 时优先使用显式值。仅显式设置 `camera_url` 可单独轮询摄像头板。设备和信号可在 `GET /dashboard/devices` 查看，板子掉线时环境视为缺失，恢复联网后继续采集。本机服务只监听回环地址。 [设备接口契约](dashboard-service-contract.md#设备和信号)
+`sm devices find` 把当前板端地址写入被 Git 忽略的 `data/local/devices.toml`，并重启通过 REPL 查询的 MicroPython 板以恢复开机程序。Arduino 摄像头板通过 USB CDC 查询，运行时无需重启。显式配置 `main_url`、`camera_url` 时优先使用显式值。仅显式设置 `camera_url` 可单独轮询摄像头板。设备和信号可在 `GET /dashboard/devices` 查看，板子掉线时环境视为缺失，恢复联网后继续采集。本机服务只监听回环地址。 [设备接口契约](dashboard-service-contract.zh-CN.md#设备和信号)
 
 动作和麦克风令牌也通过 `sm devices find` 配置。首次运行会生成令牌，通过 USB 同步给发现的主板、Arduino 摄像头板，并写入本机私有配置。日常配置的 `decision_mode = "live"` 按决策发送主板动作。开发面板的手动测试也可在 `baseline` 模式使用。设置 `voice_enabled = true` 可启用播报。下例配置短休动作组。
 
@@ -60,8 +62,8 @@ sound = { name = "chime", volume = 0.02 }
 voice = "Would you like a short break?"
 ```
 
-[动作接口契约](dashboard-service-contract.md#动作与回执) · [固件接线与部署](../firmware/README.md#主板动作)
+[动作接口契约](dashboard-service-contract.zh-CN.md#动作与回执) · [固件接线与部署](../firmware/README.zh-CN.md#主板动作)
 
 ## 仅核对设备连接
 
-启动时加 `--no-perception` 可以保留设备轮询并关闭托管感知。个人状态在无来源时为 unknown。通过开发面板「连接和设备」或 `GET /dashboard/devices` 核对在线状态、固件版本和动作就绪情况。板上动作的协议、回执、接线、备份和回滚见 [板端固件文档](../firmware/README.md)。
+启动时加 `--no-perception` 可以保留设备轮询并关闭托管感知。个人状态在无来源时为 unknown。通过开发面板「连接和设备」或 `GET /dashboard/devices` 核对在线状态、固件版本和动作就绪情况。板上动作的协议、回执、接线、备份和回滚见 [板端固件文档](../firmware/README.zh-CN.md)。

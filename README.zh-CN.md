@@ -52,12 +52,12 @@ StudyMate 由桌上的一个玩偶和电脑上的一个本机服务组成。它�
 
 ## 核心能力
 
-- **决策在本机完成。** 每次决策先过硬规则，再由 XGBoost 底座为五类动作打分。模型文件 583,563 字节。 [模型选型](docs/model-selection.md)
-- **个人适配器经回放闸门上线。** 每段会话结束后，服务用有效反馈拟合线性偏移和残差树。候选在你的历史反馈上回放，加权对数损失和误打扰次数都不增加时才上线。每个版本都可以对照和回滚。 [架构](docs/architecture.md#个人适配器与回放闸门)
-- **本机感知，认得是你。** MediaPipe 姿态和人脸关键点给出活动状态，YuNet 和 SFace 核对身份。登记只保存一份人脸特征向量，以 `0600` 权限原子写入。 [感知](docs/perception.md)
-- **本机语音链路。** Silero VAD 分段，Parakeet 识别，句向量把英文指令匹配到意图。低置信度意图和自由回复交给本机 Ollama 模型。自由回复只能使用只读工具，会话状态只由明确的指令改变。 [语音](docs/voice.md)
-- **设备输出有鉴权、有回执、可幂等。** 每个板端动作都带令牌和动作 ID。主板对近期 ID 去重并为每个动作报告回执。服务按 ID 恢复丢失的请求，主板一次只驱动一种输出。 [固件](firmware/README.md#主板动作)
-- **实时事件可续接。** 输入按 `event_id` 去重。每条实时事件带 `epoch` 和严格递增的 `seq`。面板断线后从最后的 `seq` 续接，携带过期 `epoch` 时返回 HTTP 409，面板据此重建快照。 [服务契约](docs/dashboard-service-contract.md#探针和心跳)
+- **决策在本机完成。** 每次决策先过硬规则，再由 XGBoost 底座为五类动作打分。模型文件 583,563 字节。 [模型选型](docs/model-selection.zh-CN.md)
+- **个人适配器经回放闸门上线。** 每段会话结束后，服务用有效反馈拟合线性偏移和残差树。候选在你的历史反馈上回放，加权对数损失和误打扰次数都不增加时才上线。每个版本都可以对照和回滚。 [架构](docs/architecture.zh-CN.md#个人适配器与回放闸门)
+- **本机感知，认得是你。** MediaPipe 姿态和人脸关键点给出活动状态，YuNet 和 SFace 核对身份。登记只保存一份人脸特征向量，以 `0600` 权限原子写入。 [感知](docs/perception.zh-CN.md)
+- **本机语音链路。** Silero VAD 分段，Parakeet 识别，句向量把英文指令匹配到意图。低置信度意图和自由回复交给本机 Ollama 模型。自由回复只能使用只读工具，会话状态只由明确的指令改变。 [语音](docs/voice.zh-CN.md)
+- **设备输出有鉴权、有回执、可幂等。** 每个板端动作都带令牌和动作 ID。主板对近期 ID 去重并为每个动作报告回执。服务按 ID 恢复丢失的请求，主板一次只驱动一种输出。 [固件](firmware/README.zh-CN.md#主板动作)
+- **实时事件可续接。** 输入按 `event_id` 去重。每条实时事件带 `epoch` 和严格递增的 `seq`。面板断线后从最后的 `seq` 续接，携带过期 `epoch` 时返回 HTTP 409，面板据此重建快照。 [服务契约](docs/dashboard-service-contract.zh-CN.md#探针和心跳)
 - **隐私由结构保证。** 摄像头画面、人脸裁剪和麦克风音频只在内存中处理。数据库不保存画面、录音、屏幕内容、按键内容和窗口标题。 [隐私](#隐私)
 
 ## 工作方式
@@ -95,7 +95,7 @@ flowchart LR
   </picture>
 </p>
 
-两种交互模式共用同一套决策。专注（Focus）模式的提醒只用 OLED 文字和眼睛。陪伴（Buddy）模式还可以使用手臂、提示音和语音。双击玩偶切换模式，单击开始或结束对话。每次决策都记录输入、命中的规则和类别概率。 [架构](docs/architecture.md)
+两种交互模式共用同一套决策。专注（Focus）模式的提醒只用 OLED 文字和眼睛。陪伴（Buddy）模式还可以使用手臂、提示音和语音。双击玩偶切换模式，单击开始或结束对话。每次决策都记录输入、命中的规则和类别概率。 [架构](docs/architecture.zh-CN.md)
 
 ## 评估结果
 
@@ -106,27 +106,27 @@ flowchart LR
   </picture>
 </p>
 
-- **底座模型。** 在 vignettes-v2 的 2,000 张同分布合成情景卡上，带时长比值特征的 XGBoost 准确率为 99.70%，是七个候选中最高的。分布偏移集上为 99.45%，同样最高。漏建议为 0（0/637），在应安静的卡片上误打扰 0.44%（6/1,363）。 [模型选型](docs/model-selection.md)
-- **个人适配器。** 在 8 个种子的合成用户模拟中，适配器用前 10 段会话学习。第 11 段时，四类非对照用户的误打扰率由 7.99% 降至 3.51%，动作一致率由 79.33% 升至 82.06%。对照用户不变。 [实验设计](data/personas-v1/EXPERIMENT.md) · [结果和学习曲线](data/personas-v1/RESULTS.md)
+- **底座模型。** 在 vignettes-v2 的 2,000 张同分布合成情景卡上，带时长比值特征的 XGBoost 准确率为 99.70%，是七个候选中最高的。分布偏移集上为 99.45%，同样最高。漏建议为 0（0/637），在应安静的卡片上误打扰 0.44%（6/1,363）。 [模型选型](docs/model-selection.zh-CN.md)
+- **个人适配器。** 在 8 个种子的合成用户模拟中，适配器用前 10 段会话学习。第 11 段时，四类非对照用户的误打扰率由 7.99% 降至 3.51%，动作一致率由 79.33% 升至 82.06%。对照用户不变。 [实验设计](data/personas-v1/EXPERIMENT.zh-CN.md) · [结果和学习曲线](data/personas-v1/RESULTS.zh-CN.md)
 
 ## 快速开始
 
 准备 uv、Python 3.12 或更高版本、Node.js 20 或更高版本、FFmpeg 和 Ollama。启动 Ollama 后运行 `ollama pull qwen3.5:9b`。macOS 上运行 XGBoost 需要 `libomp`。以下 StudyMate 命令在仓库根目录执行。
 
-1. 按接线表连接两块板并部署固件，把电脑和两块板接入同一 Wi-Fi。用 USB 连接两块板并登记，这一步同时配置动作和麦克风令牌。 [硬件](docs/hardware.md) · [固件](firmware/README.md)
+1. 按接线表连接两块板并部署固件，把电脑和两块板接入同一 Wi-Fi。用 USB 连接两块板并登记，这一步同时配置动作和麦克风令牌。 [硬件](docs/hardware.zh-CN.md) · [固件](firmware/README.zh-CN.md)
 
    ```sh
    uv run --locked sm devices find
    ```
 
-2. 构建开发面板，下载感知模型。 [感知](docs/perception.md)
+2. 构建开发面板，下载感知模型。 [感知](docs/perception.zh-CN.md)
 
    ```sh
    npm --prefix web ci && npm --prefix web run build
    uv run --locked --extra perception python -m perception.download_models
    ```
 
-3. 复制日常配置，再安装识别模型和语音合成后端，构建固定播报。 [语音](docs/voice.md)
+3. 复制日常配置，再安装识别模型和语音合成后端，构建固定播报。 [语音](docs/voice.zh-CN.md)
 
    ```sh
    mkdir -p data/local
@@ -139,7 +139,7 @@ flowchart LR
    uv run --locked --extra model --extra perception --extra voice sm serve --service-config data/local/voice-service.toml
    ```
 
-打开 [开发面板](http://127.0.0.1:8710/)，在「视频和感知」区块确认画面并点击「登记本人」，在「连接和设备」核对板子状态。单击玩偶即可开始对话，也可以在顶栏打开「对话」并开启连续对话。 [环境采集与设备反馈](docs/feedback-integration.md)
+打开 [开发面板](http://127.0.0.1:8710/)，在「视频和感知」区块确认画面并点击「登记本人」，在「连接和设备」核对板子状态。单击玩偶即可开始对话，也可以在顶栏打开「对话」并开启连续对话。 [环境采集与设备反馈](docs/feedback-integration.zh-CN.md)
 
 ## 硬件
 
@@ -153,7 +153,7 @@ flowchart LR
 | MAX98357A + 4 Ω 喇叭 | 提示音和语音 |
 | Seeed XIAO ESP32-S3 Sense | 摄像头板，Arduino。MJPEG 视频和麦克风 PCM |
 
-完整清单、逐引脚接线和供电见 [硬件](docs/hardware.md)。
+完整清单、逐引脚接线和供电见 [硬件](docs/hardware.zh-CN.md)。
 
 ## 仓库结构
 
@@ -176,17 +176,17 @@ flowchart LR
 
 | 文档 | 内容 |
 | --- | --- |
-| [架构](docs/architecture.md) | 模块、数据流、状态、决策、适配器、关键设计决策和默认参数 |
-| [模型选型](docs/model-selection.md) | 问题定义、特征、候选模型、实验设计、结果和适配器评估 |
-| [硬件](docs/hardware.md) | 硬件清单、接线、设备发现和鉴权 |
-| [固件](firmware/README.md) | 主板部署、动作与回执、OLED 表情；[摄像头板](firmware/camera/README.md) |
-| [感知](docs/perception.md) | 模型、登记、校准、视频来源、表情阈值 |
-| [语音](docs/voice.md) | 播报、收音、识别、意图、对话和声线 |
-| [环境采集与设备反馈](docs/feedback-integration.md) | 拍打、交互模式、OLED 优先级、跨电脑感知 |
-| [服务与开发](docs/development.md) | 服务、输入、模型训练、会话记录和开发面板 |
-| [服务契约](docs/dashboard-service-contract.md) | 服务与开发面板之间的 HTTP 和 SSE 接口 |
-| [测试与验证](docs/testing.md) | 自动测试、设备检查和离线评估 |
-| [基线采集](docs/baseline-collection.md) | 不发送板端提醒的影子决策采集 |
+| [架构](docs/architecture.zh-CN.md) | 模块、数据流、状态、决策、适配器、关键设计决策和默认参数 |
+| [模型选型](docs/model-selection.zh-CN.md) | 问题定义、特征、候选模型、实验设计、结果和适配器评估 |
+| [硬件](docs/hardware.zh-CN.md) | 硬件清单、接线、设备发现和鉴权 |
+| [固件](firmware/README.zh-CN.md) | 主板部署、动作与回执、OLED 表情；[摄像头板](firmware/camera/README.zh-CN.md) |
+| [感知](docs/perception.zh-CN.md) | 模型、登记、校准、视频来源、表情阈值 |
+| [语音](docs/voice.zh-CN.md) | 播报、收音、识别、意图、对话和声线 |
+| [环境采集与设备反馈](docs/feedback-integration.zh-CN.md) | 拍打、交互模式、OLED 优先级、跨电脑感知 |
+| [服务与开发](docs/development.zh-CN.md) | 服务、输入、模型训练、会话记录和开发面板 |
+| [服务契约](docs/dashboard-service-contract.zh-CN.md) | 服务与开发面板之间的 HTTP 和 SSE 接口 |
+| [测试与验证](docs/testing.zh-CN.md) | 自动测试、设备检查和离线评估 |
+| [基线采集](docs/baseline-collection.zh-CN.md) | 不发送板端提醒的影子决策采集 |
 
 ## 隐私
 
@@ -194,8 +194,8 @@ flowchart LR
 
 会后小结、画像提议和文字对话默认由本机 Ollama 运行，数据留在电脑本机。两种可选配置会向外部发送数据。
 
-- 文字任务选用 Codex CLI 时，该后端把任务所需的会话记录和上下文发送给云端模型。 [文字后端](docs/development.md#文字后端)
-- 可选的 OpenAI 语音配置把问句音频或其转写以及近期对话上下文发送给实时接口。默认的本机语音配置不外发。 [语音](docs/voice.md)
+- 文字任务选用 Codex CLI 时，该后端把任务所需的会话记录和上下文发送给云端模型。 [文字后端](docs/development.zh-CN.md#文字后端)
+- 可选的 OpenAI 语音配置把问句音频或其转写以及近期对话上下文发送给实时接口。默认的本机语音配置不外发。 [语音](docs/voice.zh-CN.md)
 
 决策、感知、身份核对和默认语音链路都留在电脑本机。
 

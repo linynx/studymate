@@ -1,3 +1,5 @@
+[English](EXPERIMENT.md) · 简体中文
+
 # 实时决策模型实验设计
 
 实验使用固定划分的 vignettes-v2 合成情景卡，比较实时决策模型和特征。
@@ -42,4 +44,4 @@
 
 四个测试集均报告准确率、宏平均 F1、各类精确率与召回率、混淆矩阵、误打扰率和漏建议率。误打扰率是在应安静样本中发出建议的比例，漏建议率是在应提醒样本中保持静默的比例。验证集调参按 [比较脚本](../../experiments/route-compare-v2/compare.py) 中的评分选取参数。
 
-[模型比较](../../experiments/route-compare-v2/REPORT.md) · [服务底座](../../docs/model-selection.md)
+[模型比较](../../experiments/route-compare-v2/REPORT.zh-CN.md) · [服务底座](../../docs/model-selection.zh-CN.md)

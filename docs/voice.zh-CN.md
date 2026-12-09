@@ -1,6 +1,8 @@
+[English](voice.md) · 简体中文
+
 # 语音播报、麦克风和对话
 
-语音链路默认在本机运行：Silero VAD 分段，Parakeet 识别，句向量匹配英文指令，Ollama 处理低置信度意图和自由回复。本文说明播报、收音、对话、意图和声线的配置。设计理由见 [架构](architecture.md#本机语音链路)。
+语音链路默认在本机运行：Silero VAD 分段，Parakeet 识别，句向量匹配英文指令，Ollama 处理低置信度意图和自由回复。本文说明播报、收音、对话、意图和声线的配置。设计理由见 [架构](architecture.zh-CN.md#本机语音链路)。
 
 ## 固定播报与收音
 
@@ -17,7 +19,7 @@ cp -n examples/mvp-service.toml data/local/voice-service.toml
 uv run --locked sm voice build --provider voicestudio --service-config data/local/voice-service.toml
 ```
 
-固定语音缓存分开存于 Git 忽略的 `data/local/voice/`，按引擎和声线分目录。修改文案或声线后重跑构建，未变化的句子复用缓存。运行时可通过 [声线接口](dashboard-service-contract.md#声线和试听) 选择 VoiceStudio 保存的声线或已安装的 Kokoro 英文声线。选择保存于当前服务数据库，启动时优先于文件中的默认值。
+固定语音缓存分开存于 Git 忽略的 `data/local/voice/`，按引擎和声线分目录。修改文案或声线后重跑构建，未变化的句子复用缓存。运行时可通过 [声线接口](dashboard-service-contract.zh-CN.md#声线和试听) 选择 VoiceStudio 保存的声线或已安装的 Kokoro 英文声线。选择保存于当前服务数据库，启动时优先于文件中的默认值。
 
 选用 OpenAI 时，在构建与服务的终端环境中设定 `OPENAI_API_KEY`，并用 `sm voice build --provider openai` 构建固定播报。该可选引擎把固定文案发送给配置的实时模型朗读。默认 `voice_realtime_voice = "marin"`，其他预设有 `cedar`、`alloy`、`ash`、`ballad`、`coral`、`echo`、`sage`、`shimmer`、`verse`。 [可选 OpenAI Realtime 配置的声线](https://developers.openai.com/api/docs/guides/realtime-conversations#voice-options)
 
@@ -35,7 +37,7 @@ curl --fail --location https://github.com/k2-fsa/sherpa-onnx/releases/download/a
 uv run --locked --extra model --extra perception --extra voice sm serve --mode live --service-config data/local/voice-service.toml
 ```
 
-示例配置已打开播报和摄像头板收音。正式模式下配置的麦克风保持连接，服务在内存中保留最近约 600 毫秒给开窗前的环境判断。板载输入忙或离线时当次收音失败。提醒后的英文回应、本机对话和提醒自检需要本机 Hugging Face 缓存中的 `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` 模型，服务不会自动下载。若选择 Mac 收音，麦克风授权属于启动 `sm serve` 的终端或宿主应用，可在「系统设置 → 隐私与安全性 → 麦克风」里查看。提醒后的回应始终在本机识别，录音只在内存里处理。 [语音事件和健康状态](dashboard-service-contract.md#语音播报与回应)
+示例配置已打开播报和摄像头板收音。正式模式下配置的麦克风保持连接，服务在内存中保留最近约 600 毫秒给开窗前的环境判断。板载输入忙或离线时当次收音失败。提醒后的英文回应、本机对话和提醒自检需要本机 Hugging Face 缓存中的 `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` 模型，服务不会自动下载。若选择 Mac 收音，麦克风授权属于启动 `sm serve` 的终端或宿主应用，可在「系统设置 → 隐私与安全性 → 麦克风」里查看。提醒后的回应始终在本机识别，录音只在内存里处理。 [语音事件和健康状态](dashboard-service-contract.zh-CN.md#语音播报与回应)
 
 在主板在线、当前麦克风和识别器已就绪且没有进行中会话时，可以手动运行声学链路自检。先用 `sm voice build --provider voicestudio` 准备自检测试音。**自检会让主板喇叭实际播放两句测试语音**，默认音量为 `0.15`。
 
@@ -56,11 +58,11 @@ uv run --locked sm voice selftest --service-config data/local/voice-service.toml
 uv run --locked sm voice talk --service-config data/local/voice-service.toml
 ```
 
-终端命令启动录音后按 Enter 结束，也可分开调用 `sm voice start` 和 `sm voice stop`。对话在基线与正式模式均可开启。 [语音对话契约](dashboard-service-contract.md#自由语音对话)
+终端命令启动录音后按 Enter 结束，也可分开调用 `sm voice start` 和 `sm voice stop`。对话在基线与正式模式均可开启。 [语音对话契约](dashboard-service-contract.zh-CN.md#自由语音对话)
 
 ### 结束会话
 
-用语音结束学习时，回复播报统计得到的有效学习时长和休息情况。面板结束会话在 live 模式、语音启用且主板可用时播报同样的小结。最后一句播放成功后，主板抬手、往复挥动三次并复位。专注和陪伴模式均可触发。会话记录另行保存模型生成的会后小结。 [会话小结契约](dashboard-service-contract.md#会话小结与画像提议)
+用语音结束学习时，回复播报统计得到的有效学习时长和休息情况。面板结束会话在 live 模式、语音启用且主板可用时播报同样的小结。最后一句播放成功后，主板抬手、往复挥动三次并复位。专注和陪伴模式均可触发。会话记录另行保存模型生成的会后小结。 [会话小结契约](dashboard-service-contract.zh-CN.md#会话小结与画像提议)
 
 ## 配置
 
@@ -84,9 +86,9 @@ uv run --locked sm voice talk --service-config data/local/voice-service.toml
 | `voice_conversation_vad_silence_ms` | `700`（本地连续对话的 Silero 端点静音，毫秒） |
 | `voice_conversation_tail_ms` | `200`（本地连续对话在端点后送给识别器的额外音频，毫秒） |
 
-连续语音对话默认使用本机 Silero、Parakeet、`voice_llm_model` 和 VoiceStudio，使用配置的 `voice_name` 和 `voice_dialogue_steps`。`voice_provider = "kokoro"` 可切换至本机 Kokoro。本机 Ollama 模型需支持工具调用。可选 OpenAI Realtime 配置使用 `voice_realtime_model` 与 `voice_realtime_voice`。接口和状态见 [连续语音对话契约](dashboard-service-contract.md#连续语音对话)。
+连续语音对话默认使用本机 Silero、Parakeet、`voice_llm_model` 和 VoiceStudio，使用配置的 `voice_name` 和 `voice_dialogue_steps`。`voice_provider = "kokoro"` 可切换至本机 Kokoro。本机 Ollama 模型需支持工具调用。可选 OpenAI Realtime 配置使用 `voice_realtime_model` 与 `voice_realtime_voice`。接口和状态见 [连续语音对话契约](dashboard-service-contract.zh-CN.md#连续语音对话)。
 
-文字后端默认沿用 `voice_llm_model` 和 `voice_llm_url`，并可独立配置。关闭语音不影响文字后端。 [文字后端配置](development.md#文字后端)
+文字后端默认沿用 `voice_llm_model` 和 `voice_llm_url`，并可独立配置。关闭语音不影响文字后端。 [文字后端配置](development.zh-CN.md#文字后端)
 
 可选的 `voice_voicestudio_words_per_second` 按英语词数为 VoiceStudio 估算目标时长，限制在 1 至 8 秒。它用于本地动态回复和离线播报缓存。省略时由 VoiceStudio 决定时长。修改该值后用同一份服务配置重新运行 `sm voice build --provider voicestudio`。
 
@@ -142,4 +144,4 @@ uvx --from huggingface-hub hf download csukuangfj/sherpa-onnx-nemo-parakeet-tdt-
   --include encoder.int8.onnx --include decoder.int8.onnx --include joiner.int8.onnx --include tokens.txt
 ```
 
-Silero 默认阈值为 0.25，最短语音为 32 ms，最短静音为 480 ms。模型放在本机缓存目录，可用 `voice_vad_model` 覆盖。检测和状态字段见 [语音接口契约](dashboard-service-contract.md#语音播报与回应)。
+Silero 默认阈值为 0.25，最短语音为 32 ms，最短静音为 480 ms。模型放在本机缓存目录，可用 `voice_vad_model` 覆盖。检测和状态字段见 [语音接口契约](dashboard-service-contract.zh-CN.md#语音播报与回应)。

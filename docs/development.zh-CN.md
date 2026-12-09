@@ -1,6 +1,8 @@
+[English](development.md) · 简体中文
+
 # 服务、模型和开发面板
 
-本文说明服务的启动、输入方式、模型训练、会话记录和开发面板开发。模块划分见 [架构](architecture.md)。
+本文说明服务的启动、输入方式、模型训练、会话记录和开发面板开发。模块划分见 [架构](architecture.zh-CN.md)。
 
 ## 启动服务和对话
 
@@ -16,13 +18,13 @@ uv run --locked sm chat
 
 `text_backend` 默认为 `"ollama"`，用于会后小结、画像提议和文字对话。省略 `text_ollama_model` 和 `text_ollama_url` 时，分别沿用 `voice_llm_model` 和 `voice_llm_url`（默认 `qwen3.5:9b` 和 `http://127.0.0.1:11434`）。模型与地址可分别覆盖。文字对话要求 Ollama 模型支持工具调用。
 
-设置 `text_backend = "codex_cli"` 使用已安装并登录的 Codex CLI。`model` 省略时使用 CLI 默认模型，`reasoning_effort` 默认为 `low`。`model`、`reasoning_effort` 和 `model_stderr_lines` 仅用于 Codex CLI。`model_timeout_seconds` 默认为 120，分别限制每次 Codex 或 Ollama 调用。Codex 在启动时不可用或单次调用失败时，由本机 Ollama 接续，回退调用有自己的超时。小结与聊天分别报告模型错误。 [状态和错误码](dashboard-service-contract.md#文字对话)
+设置 `text_backend = "codex_cli"` 使用已安装并登录的 Codex CLI。`model` 省略时使用 CLI 默认模型，`reasoning_effort` 默认为 `low`。`model`、`reasoning_effort` 和 `model_stderr_lines` 仅用于 Codex CLI。`model_timeout_seconds` 默认为 120，分别限制每次 Codex 或 Ollama 调用。Codex 在启动时不可用或单次调用失败时，由本机 Ollama 接续，回退调用有自己的超时。小结与聊天分别报告模型错误。 [状态和错误码](dashboard-service-contract.zh-CN.md#文字对话)
 
 ## 输入与运行模式
 
 日常配置使用托管感知和设备轮询。外部采集程序可以使用 `personal_source = "http"` 或 `environment_source = "http"`，向 `POST /events` 或 `POST /events/batch` 提交事件。每次采样使用唯一的 `event_id`，并提供采样时的 Unix 毫秒时间戳 `ts_ms`。外部感知也可用 `personal_source = "file"` 和 `perception_file` 读取快照。 [感知快照示例](../examples/camera-board-perception-snapshot.json) · [PersonSignal 示例](../examples/camera-board-person-signal.json) · [EnvReading 示例](../examples/environment-board-env-reading.json)
 
-`live` 模式可发送自动提醒，决策事件的 `emitted` 字段标记建议是否发出。`baseline` 模式记录影子决策。服务配置使用 `--service-config`，决策参数可通过全局 `--config` 或服务配置的 `[agent]` 表设置。 [决策参数](../src/studymate/agent/default.toml) · [基线采集](baseline-collection.md) · [接口契约](dashboard-service-contract.md)
+`live` 模式可发送自动提醒，决策事件的 `emitted` 字段标记建议是否发出。`baseline` 模式记录影子决策。服务配置使用 `--service-config`，决策参数可通过全局 `--config` 或服务配置的 `[agent]` 表设置。 [决策参数](../src/studymate/agent/default.toml) · [基线采集](baseline-collection.zh-CN.md) · [接口契约](dashboard-service-contract.zh-CN.md)
 
 ## 模型训练
 
@@ -45,7 +47,7 @@ uv run --locked sm recompute SESSION_ID
 uv run --locked sm rebuild-profile
 ```
 
-`sm recompute` 从保存的输入及决策重算结构化数据，并复用已有小结。`sm rebuild-profile` 从现有依据重建画像。以上命令通过正在运行的服务读写记录。如服务自定义了端口，使用相同的 `--port` 或 `--service-config`。 [会话和画像接口](dashboard-service-contract.md#会话小结与画像提议)
+`sm recompute` 从保存的输入及决策重算结构化数据，并复用已有小结。`sm rebuild-profile` 从现有依据重建画像。以上命令通过正在运行的服务读写记录。如服务自定义了端口，使用相同的 `--port` 或 `--service-config`。 [会话和画像接口](dashboard-service-contract.zh-CN.md#会话小结与画像提议)
 
 ## 开发面板
 
@@ -57,4 +59,4 @@ STUDYMATE_SERVICE=http://127.0.0.1:8710 npm --prefix web run dev
 npm --prefix web test
 ```
 
-视频预览由 `GET /dashboard/config` 提供配置。SSE 空闲时默认每 15 秒发送心跳，可用 `stream_heartbeat_seconds` 调整。页面首次以 `after=latest` 订阅实时事件，并从查询接口加载已有状态、决策、对话、待答探针和待回应建议。断线后按最后收到的序号续接，环境曲线通过 `GET /events/environment` 补载历史。 [开发面板服务契约](dashboard-service-contract.md)
+视频预览由 `GET /dashboard/config` 提供配置。SSE 空闲时默认每 15 秒发送心跳，可用 `stream_heartbeat_seconds` 调整。页面首次以 `after=latest` 订阅实时事件，并从查询接口加载已有状态、决策、对话、待答探针和待回应建议。断线后按最后收到的序号续接，环境曲线通过 `GET /events/environment` 补载历史。 [开发面板服务契约](dashboard-service-contract.zh-CN.md)

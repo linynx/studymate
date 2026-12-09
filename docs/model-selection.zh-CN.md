@@ -1,10 +1,12 @@
+[English](model-selection.md) · 简体中文
+
 # 实时决策模型
 
-本文说明实时决策模型的问题定义、特征、候选模型、实验设计、结果和选择理由，以及个人适配器的设计与评估。服务使用带派生比值特征的 XGBoost 底座，再叠加经回放闸门上线的个人适配器。系统层面的位置见 [架构](architecture.md)。
+本文说明实时决策模型的问题定义、特征、候选模型、实验设计、结果和选择理由，以及个人适配器的设计与评估。服务使用带派生比值特征的 XGBoost 底座，再叠加经回放闸门上线的个人适配器。系统层面的位置见 [架构](architecture.zh-CN.md)。
 
 ## 问题定义
 
-服务在学习会话的停顿时做一次五分类决策：保持安静、通风、短休、收尾或自查。输入是一张结构化情景卡，包括稳定状态、停顿时长、最近 10 分钟投入占比、精力自评、CO₂ 及 10 分钟变化量、目标时长、已学时长、惯常时长、本段拒绝次数和距上次拒绝的分钟数、历史接受度，以及本段是否已发过自查提示。字段定义见 [vignettes-v2 数据说明](../data/vignettes-v2/README.md#字段)。
+服务在学习会话的停顿时做一次五分类决策：保持安静、通风、短休、收尾或自查。输入是一张结构化情景卡，包括稳定状态、停顿时长、最近 10 分钟投入占比、精力自评、CO₂ 及 10 分钟变化量、目标时长、已学时长、惯常时长、本段拒绝次数和距上次拒绝的分钟数、历史接受度，以及本段是否已发过自查提示。字段定义见 [vignettes-v2 数据说明](../data/vignettes-v2/README.zh-CN.md#字段)。
 
 两类错误代价不同。误打扰指在应安静时发出建议，会打断学习。漏建议指在应提醒时保持安静。评估同时报告两者，误打扰率的分母是应安静的样本，漏建议率的分母是应提醒的样本。
 
@@ -12,7 +14,7 @@
 
 ## 数据
 
-模型在 vignettes-v2 合成情景卡上训练和评估。卡片由固定种子的生成器 [`gen.py`](../data/vignettes-v2/gen.py) 生成，标注由 [`rubric.py`](../data/vignettes-v2/rubric.py) 中的 R0–R7 顺序规则给出。固定划分如下，各集合之间没有条件完全相同的卡片。 [实验设计](../data/vignettes-v2/EXPERIMENT.md)
+模型在 vignettes-v2 合成情景卡上训练和评估。卡片由固定种子的生成器 [`gen.py`](../data/vignettes-v2/gen.py) 生成，标注由 [`rubric.py`](../data/vignettes-v2/rubric.py) 中的 R0–R7 顺序规则给出。固定划分如下，各集合之间没有条件完全相同的卡片。 [实验设计](../data/vignettes-v2/EXPERIMENT.zh-CN.md)
 
 | 集合 | 张数 | 用途 |
 | --- | ---: | --- |
@@ -47,7 +49,7 @@
 
 ## 结果
 
-下表为加派生比值特征的七个主要候选，误打扰率取自同分布测试集。全部 20 个配置的准确率、宏 F1、逐类指标和混淆矩阵见 [完整对比报告](../experiments/route-compare-v2/REPORT.md) 和 [逐类明细](../experiments/route-compare-v2/results/DETAILS.md)。
+下表为加派生比值特征的七个主要候选，误打扰率取自同分布测试集。全部 20 个配置的准确率、宏 F1、逐类指标和混淆矩阵见 [完整对比报告](../experiments/route-compare-v2/REPORT.zh-CN.md) 和 [逐类明细](../experiments/route-compare-v2/results/DETAILS.zh-CN.md)。
 
 | 模型 | 同分布测试 | 边界测试 | 分布偏移测试 | 少见动作集自查召回 | 误打扰率 |
 |---|---|---|---|---|---|
@@ -109,7 +111,7 @@
 
 ### 与语言模型路线的对照
 
-在 vignettes-v1 的 60 张合成情景卡上，初筛比较了手写规则、逻辑回归、梯度提升树、TabPFN v2 和本机 0.8B 语言模型判断器 Kev-0.8B。Kev-0.8B 的准确率为 10.0%，在 40 张应安静的卡片上误打扰 39 张（97.5%），拒绝冷却的 10 个条件测试均未保持安静。它的热运行单次判断中位 47.27 ms，服务进程就绪时驻留内存 2,061.8 MiB。这组结果支持实时决策使用结构化小模型，语言模型用于开放文本任务。 [vignettes-v1 路线比较](../experiments/route-compare/REPORT.md)
+在 vignettes-v1 的 60 张合成情景卡上，初筛比较了手写规则、逻辑回归、梯度提升树、TabPFN v2 和本机 0.8B 语言模型判断器 Kev-0.8B。Kev-0.8B 的准确率为 10.0%，在 40 张应安静的卡片上误打扰 39 张（97.5%），拒绝冷却的 10 个条件测试均未保持安静。它的热运行单次判断中位 47.27 ms，服务进程就绪时驻留内存 2,061.8 MiB。这组结果支持实时决策使用结构化小模型，语言模型用于开放文本任务。 [vignettes-v1 路线比较](../experiments/route-compare/REPORT.zh-CN.md)
 
 ## 个人适配器
 
@@ -120,11 +122,11 @@
 - 线性偏移：L2 系数 1.0，每个系数限制在 ±2.0。
 - 残差树：XGBoost，深度 2、8 轮、学习率 0.15。
 
-样本权重按 14 天半衰期衰减。两个候选与当前版本在同一批历史反馈上回放，加权对数损失和误打扰次数都不高于当前版本才通过回放闸门，通过者中取对数损失最低的一个上线。实现见 [`personal_adapter.py`](../src/studymate/agent/personal_adapter.py)，版本、对照和回滚接口见 [服务契约](dashboard-service-contract.md#个人决策模型版本)。
+样本权重按 14 天半衰期衰减。两个候选与当前版本在同一批历史反馈上回放，加权对数损失和误打扰次数都不高于当前版本才通过回放闸门，通过者中取对数损失最低的一个上线。实现见 [`personal_adapter.py`](../src/studymate/agent/personal_adapter.py)，版本、对照和回滚接口见 [服务契约](dashboard-service-contract.zh-CN.md#个人决策模型版本)。
 
 ### 合成用户模拟
 
-适配器在合成用户模拟中评估。每个种子（4101–4108）生成五位用户：深度专注、短周期、空气敏感、晚间疲惫，以及采用标注规则的对照用户。每人 41 段会话，回应以 15% 概率翻转、20% 概率无回应。比较底座、底座加统计、线性偏移、残差树、回放闸门和隐藏偏好上限。主结果取第 11 段，即学习 10 段之后。 [实验设计](../data/personas-v1/EXPERIMENT.md)
+适配器在合成用户模拟中评估。每个种子（4101–4108）生成五位用户：深度专注、短周期、空气敏感、晚间疲惫，以及采用标注规则的对照用户。每人 41 段会话，回应以 15% 概率翻转、20% 概率无回应。比较底座、底座加统计、线性偏移、残差树、回放闸门和隐藏偏好上限。主结果取第 11 段，即学习 10 段之后。 [实验设计](../data/personas-v1/EXPERIMENT.zh-CN.md)
 
 四类非对照用户汇总，8 个种子均值及 95% 置信区间：
 
@@ -139,7 +141,7 @@
 
 ![合成用户模拟的五项学习曲线](../data/personas-v1/learning-curves.png)
 
-完整表格、对照用户结果和学习曲线说明见 [个人适配器结果](../data/personas-v1/RESULTS.md)。
+完整表格、对照用户结果和学习曲线说明见 [个人适配器结果](../data/personas-v1/RESULTS.zh-CN.md)。
 
 ## 复现
 
@@ -149,7 +151,7 @@
 | --- | --- |
 | 训练服务底座 | `uv run --locked --extra model sm model train` |
 | 重建本页图表 | `uv run --project experiments/route-compare-v2 --locked --extra plots python experiments/route-compare-v2/plots.py` |
-| 重跑模型比较 | 见 [完整对比报告的复现一节](../experiments/route-compare-v2/REPORT.md#复现) |
+| 重跑模型比较 | 见 [完整对比报告的复现一节](../experiments/route-compare-v2/REPORT.zh-CN.md#复现) |
 | 重跑合成用户模拟 | `uv run --locked --extra model --extra plots python data/personas-v1/run.py` |
 
-[训练与版本](development.md#模型训练)
+[训练与版本](development.zh-CN.md#模型训练)

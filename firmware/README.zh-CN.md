@@ -1,6 +1,8 @@
+[English](README.md) · 简体中文
+
 # StudyMate 板端固件
 
-主板 `main` 使用 Adafruit Feather ESP32 V2 和 MicroPython 1.26.0。SCD4x、ADXL345 和 OLED 共用一组 I²C。摄像头板 `camera` 使用 Seeed XIAO ESP32-S3 Sense 和 Arduino-ESP32，构建和部署步骤见 [摄像头板](camera/README.md)。动作鉴权、回执与去重的设计见 [架构](../docs/architecture.md#设备鉴权回执幂等与去重)。
+主板 `main` 使用 Adafruit Feather ESP32 V2 和 MicroPython 1.26.0。SCD4x、ADXL345 和 OLED 共用一组 I²C。摄像头板 `camera` 使用 Seeed XIAO ESP32-S3 Sense 和 Arduino-ESP32，构建和部署步骤见 [摄像头板](camera/README.zh-CN.md)。动作鉴权、回执与去重的设计见 [架构](../docs/architecture.zh-CN.md#设备鉴权回执幂等与去重)。
 
 ## 主板 USB 备份与部署
 
@@ -22,11 +24,11 @@ uvx mpremote connect "$MAIN_USB" fs cp firmware/shared/device_http.py firmware/m
 
 主板上电自动运行 `main.py`，使用主机名 `studymate-feather`。若 Mac 无法解析板子的主机名，联网后运行 `uv run sm devices find`。命令会查询已插入并能识别的 USB 串口，将地址保存到 `data/local/devices.toml`，并重启通过 REPL 查询的 MicroPython 板以恢复自动运行。等待板子重新联网后再启动或重启本机服务。
 
-主板监听 80 并提供 `/status`、`/reading`。摄像头板监听 8080 并提供 `/status`、`/stream`，另通过 `/status` 公布 `/audio` 端口。接口字段见 [设备和信号](../docs/dashboard-service-contract.md#设备和信号)。
+主板监听 80 并提供 `/status`、`/reading`。摄像头板监听 8080 并提供 `/status`、`/stream`，另通过 `/status` 公布 `/audio` 端口。接口字段见 [设备和信号](../docs/dashboard-service-contract.zh-CN.md#设备和信号)。
 
 ADXL345 通过 `GET /motion` 返回 `valid` 和按 X、Y、Z 排列的 `axes_g`。模块并接在 I²C 总线的 `0x53`，使用 25 Hz 输出、±4 g 量程和全分辨率。配置传感器时可返回 `warming_up`，读不到芯片时返回 `unavailable`。主板在线且「传感器汇总」中的三轴加速度显示在视口中时，面板约每秒读取一组。
 
-固件读取 ADXL345 的 `INT_SOURCE` 并将单击或双击放入队列。参数集中在 `firmware/main/adxl345.py`，阈值 3.25 g，脉冲最长 20 ms，双击间隔的屏蔽期为 40 ms，随后有 200 ms 窗口开始第二次拍打。三个轴均参与检测。主板禁用舵机运动期间、运动结束后 1 秒以及扬声器播放期间的检测。令牌及序号格式见[服务契约](../docs/dashboard-service-contract.md#三轴加速度)。参数单位和采样机制见 [ADXL345 数据手册](https://www.analog.com/media/en/technical-documentation/data-sheets/adxl345.pdf)。
+固件读取 ADXL345 的 `INT_SOURCE` 并将单击或双击放入队列。参数集中在 `firmware/main/adxl345.py`，阈值 3.25 g，脉冲最长 20 ms，双击间隔的屏蔽期为 40 ms，随后有 200 ms 窗口开始第二次拍打。三个轴均参与检测。主板禁用舵机运动期间、运动结束后 1 秒以及扬声器播放期间的检测。令牌及序号格式见[服务契约](../docs/dashboard-service-contract.zh-CN.md#三轴加速度)。参数单位和采样机制见 [ADXL345 数据手册](https://www.analog.com/media/en/technical-documentation/data-sheets/adxl345.pdf)。
 
 ## 主板动作
 

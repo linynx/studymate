@@ -1,3 +1,5 @@
+[English](REPORT.md) · 简体中文
+
 # vignettes-v1 决策模型比较
 
 评估使用 vignettes-v1 的 60 张合成情景卡。动作分布为 `silent` 40、`selfcheck` 2、`short_rest` 5、`ventilate` 10、`wrapup` 3。卡片条件由程序独立抽样，标注由编写判断准则的同一人完成。

@@ -1,3 +1,5 @@
+[English](README.md) · 简体中文
+
 # StudyMate 摄像头板
 
 Seeed XIAO ESP32-S3 Sense 上电后加入 Wi‑Fi，发布 `studymate-camera.local` 和 `studymate-xiao.local`。Wi‑Fi 断开后会重连。本机服务通过 HTTP 取流。板端只在 RAM 中保留发送所需的帧与音频分块。
