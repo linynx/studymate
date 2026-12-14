@@ -104,6 +104,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
   display: flex; align-items: center; gap: 14px; flex-wrap: nowrap;
   height: var(--status-h); padding: 0 16px; min-width: 0;
 }
+.sm-lang { color:var(--accent); font-size:12px; margin-left:3px; text-decoration:underline; }
 .brand { font-weight: 600; white-space: nowrap; }
 .status-items { display: flex; align-items: center; gap: 12px; flex: 1; flex-wrap: nowrap; min-width: 0; }
 .status-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; }

@@ -57,7 +57,7 @@ export function StatusBar({ chatOpen, onToggleChat, chatBusy, chatButtonRef }: {
   return (
     <header className="statusbar" ref={barRef}>
       <div className="statusbar-row">
-        <div className="brand">StudyMate <span className="muted">开发面板</span></div>
+        <div className="brand">StudyMate <span className="muted">开发面板</span> <a className="sm-lang" href="?lang=en" hrefLang="en" title="English overview">EN</a></div>
         {demo && <DemoMarker flag={demo} />}
         <ModeMarker />
         <div className="status-items">

@@ -1,0 +1,59 @@
+.sm-english {
+  --en-green:#116559; --en-ink:#182e29; --en-muted:#526963; --en-line:#dbe4dc; --en-clay:#a5472a;
+  color-scheme:light; background:#f4f5ee; color:var(--en-ink); min-height:100vh; padding:0 clamp(12px,3vw,45px) 42px;
+  font:400 16px/1.47 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+}
+.sm-english main {max-width:1120px; margin:auto; display:grid; gap:20px; grid-template-columns:minmax(0,1fr)}
+.sm-english :is(button,a,summary) {cursor:pointer}
+.sm-english button:disabled {opacity:.6;cursor:default}
+.sm-english :focus-visible {outline:3px solid #d98747; outline-offset:3px}
+.sm-english .en-panel {background:white; color:var(--en-ink); padding:clamp(15px,2.2vw,24px); border:1px solid var(--en-line); border-radius:20px; min-width:0;overflow-wrap:anywhere}
+.sm-english .en-kicker,.sm-session .en-kicker {font-size:12px; color:var(--en-green); letter-spacing:.09em; font-weight:700; text-transform:uppercase}
+.sm-english .en-heading {color:var(--en-ink); font-size:24px; font-weight:670; line-height:1.2;letter-spacing:-.025em; margin:0}
+.sm-nav,.sm-nav nav,.sm-nav h1,.sm-source,.sm-commands {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.sm-nav {padding:23px 0 19px; border-bottom:1px solid #ced9d0;gap:clamp(15px,4vw,60px)}
+.sm-nav h1 {font:600 30px/1.05 Georgia,serif; letter-spacing:-.05em}
+.sm-nav i {width:14px;height:9px;background:#d96738;border-radius:9px;box-shadow:18px 0 #d96738;margin-right:18px}
+.sm-nav a {text-decoration:none; font-size:15px; font-weight:600;color:var(--en-green)}
+.sm-nav a:hover {text-decoration:underline}
+.sm-nav nav {gap:24px}
+.sm-nav .sm-settings {margin-left:auto;color:var(--en-muted);font-size:13px;font-weight:500}
+.sm-source {color:var(--en-muted);font-size:14px;font-weight:580;gap:8px 20px}
+.sm-source span[role] {margin-left:auto; font-weight:500}
+.sm-session {background:#183e37; color:white; padding:clamp(18px,3vw,34px); border-radius:20px;scroll-margin-top:18px}
+.sm-current {display:grid; grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:7%}
+.sm-session .en-kicker {color:#afd9cc}
+.sm-topic {font:400 clamp(26px,3vw,38px)/1.17 Georgia,serif;letter-spacing:-.024em;overflow-wrap:anywhere; margin:6px 0}
+.sm-clock {font-variant-numeric:tabular-nums; font-size:24px;font-weight:600}
+.sm-clock small {font-size:16px;font-weight:400; color:#d7e3de}
+.sm-current progress {width:100%;height:7px;display:block;border:0;appearance:none;background:#50756e; border-radius:9px;margin-top:10px;overflow:hidden;accent-color:#f1af76}
+.sm-current progress::-webkit-progress-bar {background:#50756e}
+.sm-current progress::-webkit-progress-value {background:#f1af76}
+.sm-current progress::-moz-progress-bar {background:#f1af76}
+.sm-activity {border-left:1px solid #ffffff40;padding-left:clamp(18px,4vw,56px); display:grid; align-content:start;gap:6px}
+.sm-activity strong {font:400 clamp(32px,4vw,46px)/1.1 Georgia,serif; letter-spacing:-.035em}
+.sm-activity .sm-is-pause {color:#ffc498}
+.sm-activity span:last-child {font-size:15px;color:#dbebe5}
+.sm-activity b {margin-left:8px;color:white}
+.sm-commands {gap:9px;align-items:flex-end}
+.sm-current+.sm-commands {margin-top:22px}
+.sm-commands label {display:grid;gap:4px;min-width:0}
+.sm-commands button,.sm-commands input {font-size:14px;border:1px solid #82a79e;padding:9px 16px;line-height:1.3;border-radius:10px; background:transparent; color:white;min-width:0}
+.sm-commands input::placeholder {color:#bbd5cd}
+.sm-commands button:hover:not(:disabled) {background:#285d53}
+.sm-commands button:first-of-type {background:#f4f5ee;color:#163931;border-color:transparent;font-weight:620}
+.sm-commands button:first-of-type:hover:not(:disabled) {background:#cef4dc}
+.sm-pair {display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr); gap:20px}
+@media(max-width:930px){.sm-pair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:660px){
+  .sm-nav nav {order:3;flex-basis:100%}
+  .sm-nav {gap:15px}
+  .sm-nav h1 {font-size:24px}
+  .sm-nav .sm-settings {margin-left:0}
+  .sm-source span[role]{margin-left:0}
+  .sm-current {grid-template-columns:1fr;gap:17px}
+  .sm-activity {border:0;border-top:1px solid #ffffff40;padding:15px 0 0}
+  .sm-activity strong{font-size:30px}
+  .sm-english main,.sm-pair{gap:13px}
+  .sm-commands button{padding:11px 13px}
+}
